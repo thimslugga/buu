@@ -1,5 +1,7 @@
 # buu
 
+[![Round pink buu mascot laughing in a purple cape](docs/images/buu-avatar.webp)](docs/images/buu.png)
+
 A small terminal coding agent in the style of [pi](https://github.com/badlogic/pi-mono),
 built on the [Strands](https://github.com/strands-agents/harness-sdk) Rust harness
 (`strands` and `strands-harness`, pinned to `=0.1.0`, a developer preview).

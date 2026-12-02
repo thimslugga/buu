@@ -1,15 +1,18 @@
-# Rust
+# Cargo and release workflow output
 /target
+/dist/
+/buu-linux-amd64
+/buu-linux-arm64
+/buu-macos-arm64
 
 # buu session and memory state (can contain prompts and file contents)
-/.agent/
+.agent/
 
 # Lint caches
 .rumdl_cache/
 .ryl_cache/
 
-# Vale: `vale sync` installs the Google and ai-tells styles here. Keep only the
-# project vocabulary.
+# Vale downloads styles here. Track the project and commit vocabularies.
 .github/styles/*
 !.github/styles/config/
 .github/styles/config/*
@@ -20,7 +23,10 @@
 
 # Environments and secrets
 .env
+.env.*
+!.env.example
 .envrc
+.aws/
 
 # Logs and local data
 logs/
@@ -46,8 +52,6 @@ logs/
 CLAUDE.local.md
 .claude/*
 !.claude/settings.json
-.claude/settings.local.json
-.claude/worktrees/
 .remember/
 
 # Codex and other agents
