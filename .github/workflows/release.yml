@@ -1,0 +1,125 @@
+# Build the release binaries when a version tag is pushed, and open a draft release.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# The Linux binaries build natively inside an Amazon Linux 2023 container, so they need only
+# glibc 2.34 and run on Amazon Linux 2023 and RHEL 9 (also Fedora, Debian 12 and Ubuntu 22.04
+# or newer). The build fails if a binary needs a newer glibc than `MAX_GLIBC`. The image is
+# pinned by digest. Update the digest by hand, because Dependabot does not read it here.
+#
+# To build with `cross` instead (an older glibc, so the binaries run on older
+# distributions), set `cross: true` and `container: ''` on the Linux entries and put the
+# arm64 job on `ubuntu-latest` with `smoke: false`. `Cross.toml` holds the images.
+#
+# The installer (scripts/install.sh) expects one binary per platform, named
+# buu-<linux|macos>-<amd64|arm64>, and a SHA256SUMS file. The release stays a draft until
+# you publish it, because the installer reads only published releases.
+name: release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  # The oldest glibc among the supported distributions (RHEL 9, Amazon Linux 2023).
+  MAX_GLIBC: '2.34'
+jobs:
+  build:
+    name: build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - asset: buu-linux-amd64
+            os: ubuntu-latest
+            container: public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:47a249649c57ca32b2d4bd5f46149383d5852610eb2c6230e33ce9c3ab8c8459
+            target: x86_64-unknown-linux-gnu
+            cross: false
+            smoke: true
+          - asset: buu-linux-arm64
+            os: ubuntu-24.04-arm
+            container: public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:47a249649c57ca32b2d4bd5f46149383d5852610eb2c6230e33ce9c3ab8c8459
+            target: aarch64-unknown-linux-gnu
+            cross: false
+            smoke: true
+          - asset: buu-macos-arm64
+            os: macos-latest
+            container: ''
+            target: aarch64-apple-darwin
+            cross: false
+            smoke: true
+    steps:
+      - name: Install the build tools
+        if: matrix.container != ''
+        run: >
+          dnf install -y --setopt=install_weak_deps=False
+          gcc gcc-c++ make git tar gzip findutils binutils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches Cargo.toml
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${version}" >&2
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca  # stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install cross
+        if: matrix.cross
+        run: cargo install cross --locked --version 0.2.5
+      - name: Build with cross
+        if: matrix.cross
+        run: cross build --release --locked --target ${{ matrix.target }}
+      - name: Build with cargo
+        if: ${{ !matrix.cross }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Name the binary
+        run: cp "target/${{ matrix.target }}/release/buu" "${{ matrix.asset }}"
+      - name: Check the glibc requirement
+        if: contains(matrix.target, 'linux')
+        run: |
+          need=$(objdump -T "${{ matrix.asset }}" | grep -o 'GLIBC_[0-9.]*' |
+            sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          echo "${{ matrix.asset }} needs glibc ${need}"
+          newest=$(printf '%s\n%s\n' "${need}" "${MAX_GLIBC}" | sort -V | tail -n 1)
+          if [ "${newest}" != "${MAX_GLIBC}" ]; then
+            echo "glibc ${need} is newer than ${MAX_GLIBC}" >&2
+            exit 1
+          fi
+      - name: Smoke test
+        if: matrix.smoke
+        run: ./${{ matrix.asset }} --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: sha256sum buu-* | tee SHA256SUMS
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --draft

@@ -24,7 +24,6 @@ end_of_line = lf
 indent_style = space
 indent_size = 2
 trim_trailing_whitespace = false
-insert_final_newline = false
 max_line_length = 80
 shell_variant = bash
 
@@ -34,10 +33,6 @@ end_of_line = crlf
 [Makefile]
 indent_style = tab
 indent_size = 4
-
-[justfile]
-indent_style = space
-indent_size = 2
 
 [*.{py,pyi}]
 charset = utf-8
@@ -88,7 +83,6 @@ end_of_line = unset
 [*.rs]
 indent_style = space
 indent_size = 4
-insert_final_newline = false
 trim_trailing_whitespace = true
 max_line_length = 100
 
@@ -97,7 +91,6 @@ charset = utf-8
 indent_size = unset
 indent_style = unset
 trim_trailing_whitespace = unset
-insert_final_newline = unset
 end_of_line = unset
 
 [*.go]

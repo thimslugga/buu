@@ -1,7 +1,7 @@
 # buu: project tasks. Run `just` to list them.
 # Needs: cargo, cargo-deny, rumdl, ryl, shellcheck, shfmt, typos, prek, git-cliff,
-# hadolint, gitleaks (`just secrets` only; the prek hook builds its own copy), vale
-# (`just prose`), and podman (`just container-build` only).
+# hadolint, oxfmt, oxlint, ls-lint, gitleaks (`just secrets` only; the prek hook builds its own copy), vale
+# (`just prose`), and podman (`just container-build` and `just cross` only).
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
@@ -25,6 +25,11 @@ build:
 [group('build')]
 release:
     cargo build --release
+
+# Build a release binary for another Linux target in a container (needs cross and podman).
+[group('build')]
+cross target='x86_64-unknown-linux-gnu':
+    CROSS_CONTAINER_ENGINE=podman cross build --release --locked --target {{target}}
 
 # Install buu into ~/.cargo/bin.
 [group('build')]
@@ -67,7 +72,7 @@ startup:
 
 # Format everything: Rust, Markdown, shell, YAML.
 [group('format')]
-fmt: fmt-rust fmt-md fmt-sh fmt-yaml
+fmt: fmt-rust fmt-md fmt-sh fmt-yaml fmt-json
 
 # Format Rust.
 [group('format')]
@@ -89,18 +94,24 @@ fmt-sh:
 fmt-yaml:
     ryl format .
 
+# Format JSON.
+[group('format')]
+fmt-json:
+    oxfmt
+
 # Check formatting without changing files.
 [group('format')]
 fmt-check:
     cargo fmt --all -- --check
     rumdl fmt --check .
     shfmt -d scripts
+    oxfmt --check
 
 # ---- lint ------------------------------------------------------------------
 
 # Run every linter.
 [group('lint')]
-lint: lint-rust lint-md lint-sh lint-yaml lint-container typos deny prose
+lint: lint-rust lint-md lint-sh lint-yaml lint-js lint-names lint-container typos deny prose
 
 # Clippy with warnings as errors.
 [group('lint')]
@@ -121,6 +132,16 @@ lint-sh:
 [group('lint')]
 lint-yaml:
     ryl check .
+
+# Lint JavaScript and TypeScript. There are none yet, so this passes with no files.
+[group('lint')]
+lint-js:
+    oxlint --no-error-on-unmatched-pattern
+
+# Check file and directory names.
+[group('lint')]
+lint-names:
+    ls-lint
 
 # Lint the Containerfile.
 [group('lint')]
@@ -169,7 +190,7 @@ check: fmt-check lint test
 [group('release')]
 changelog:
     git cliff --output CHANGELOG.md
-    rumdl fmt CHANGELOG.md
+    rumdl fmt --no-exclude CHANGELOG.md
 
 # Show the changes that are not released yet.
 [group('release')]

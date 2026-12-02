@@ -150,22 +150,14 @@ Decision 1 is still confirmed by the Phase 0 spike. Decision 5: name is `buu`.
 
 ## Risks
 
-| Risk                                                     | Mitigation                                                            |
-| -------------------------------------------------------- | --------------------------------------------------------------------- |
-| 0.x API churn                                            | Pin exact versions; isolate Strands types behind the `AgentDriver`    |
-| Harness defaults too heavy for a pi-style minimal prompt | Phase 0 spike; fall back to bare SDK                                  |
-| Rust 1.96+ not packaged on Fedora                        | Use `rustup` in a toolbox container per workspace rules               |
-| Runtime extensions impossible in Rust                    | MCP + skills in v1; trait-based plugins later                         |
-| Credentials leak into logs or session files              | Redact in the event logger; never write keys to config                |
-| Agent runs destructive shell commands                    | Approval policy in Phase 6; consider the workspace `poise` hook ideas |
-
-## Related local projects to reuse or check
-
-- `pi-extensions` for what the user already expects from pi extensions.
-- `poise` for a pre-execution hook and policy-engine pattern.
-- `build` (`buildloop`) and `dotdoctor-rs` for a held-out test and merge-gate
-  workflow if agents write most of this code.
-- `strands-lab` for Strands experiments in Python.
+| Risk                                                     | Mitigation                                                         |
+| -------------------------------------------------------- | ------------------------------------------------------------------ |
+| 0.x API churn                                            | Pin exact versions; isolate Strands types behind the `AgentDriver` |
+| Harness defaults too heavy for a pi-style minimal prompt | Phase 0 spike; fall back to bare SDK                               |
+| Rust 1.96+ not packaged on Fedora                        | Use `rustup` in a toolbox container                                |
+| Runtime extensions impossible in Rust                    | MCP + skills in v1; trait-based plugins later                      |
+| Credentials leak into logs or session files              | Redact in the event logger; never write keys to config             |
+| Agent runs destructive shell commands                    | Approval policy in Phase 6                                         |
 
 ## Next step
 

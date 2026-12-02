@@ -24,11 +24,13 @@ Coding agents start with [AGENTS.md](AGENTS.md).
 | `git-cliff`  | The changelog                                    | `cliff.toml`                                                       |
 | `prek`       | Git hooks                                        | `prek.toml`                                                        |
 | `hadolint`   | The Containerfile                                | none                                                               |
+| `oxfmt`      | JSON formatting                                  | `.oxfmtrc.json`                                                    |
+| `oxlint`     | JavaScript and TypeScript (none yet)             | `.oxlintrc.json`                                                   |
+| `ls-lint`    | File and directory names                         | `.ls-lint.yml`                                                     |
 | `podman`     | Building the image (`just container-build` only) | `Containerfile`, `.dockerignore`                                   |
 
-`.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` are shared with
-the other projects in this workspace. They come from `projects-boilerplate/templates`
-(copy them with its `scripts/apply.sh`) and should stay identical.
+`.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` set the formatting
+and lint rules for the whole repository.
 
 ## Tasks
 
@@ -243,11 +245,32 @@ under Added, `fix` under Fixed, `perf` under Performance, `refactor` under Chang
 released yet, and `just next-version` shows the version the commits imply.
 `just release` builds with thin LTO and strips the binary.
 
+### Publish a release
+
+1. Set `version` in `Cargo.toml`, run `just changelog`, and commit both.
+2. Tag the commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+3. `.github/workflows/release.yml` checks that the tag matches `Cargo.toml`, then builds
+   `buu-linux-amd64`, `buu-linux-arm64` and `buu-macos-arm64`. It adds a `SHA256SUMS`
+   file and opens a draft release.
+4. Review the draft and publish it. `scripts/install.sh` reads only published releases.
+
+The Linux binaries build inside an Amazon Linux 2023 container. An amd64 runner and an
+arm64 runner each build one natively. The binaries need glibc 2.34. That covers Amazon
+Linux 2023, RHEL 9, and every newer Fedora, Debian, or Ubuntu release. The release fails if
+a binary needs a newer glibc. The container image is pinned by digest in `release.yml`.
+Update it by hand. The macOS binary builds on an Apple silicon runner.
+
+`Cross.toml` and `just cross <target>` stay for building with
+[`cross`](https://github.com/cross-rs/cross) in Ubuntu 20.04 containers. Those binaries
+need only glibc 2.31. The workflow has `cross` steps behind a `cross: true` flag in its
+matrix, off for now.
+
 ## CI
 
 `.github/workflows/ci.yml` runs `cargo fmt --check`, `cargo clippy -D warnings`,
 `cargo test --all-targets` and `cargo-deny`. It does not run the Markdown, YAML,
-shell, spelling or prose checks, so `just check` is stricter than CI.
+shell, spelling or prose checks, so `just check` is stricter than CI. Pushing a `v*` tag
+runs `release.yml`.
 
 ## Code owners
 

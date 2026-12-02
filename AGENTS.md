@@ -1,8 +1,7 @@
 # Agent instructions
 
 buu is a terminal coding agent in Rust, built on the Strands harness crates.
-`README.md` is for users and `DEVELOPMENT.md` is for contributors. Workspace rules
-in `~/workspace/AGENTS.md` also apply.
+`README.md` is for users and `DEVELOPMENT.md` is for contributors.
 
 ## Commands
 
@@ -15,8 +14,8 @@ cargo test --test driver NAME # one integration test
 ```
 
 `just check` needs `cargo-deny`, `rumdl`, `ryl`, `shellcheck`, `shfmt`, `hadolint`,
-`typos`, `vale` and `git-cliff` on the `PATH`. If one is missing, say which check you
-skipped.
+`typos`, `vale`, `git-cliff`, `oxfmt`, `oxlint` and `ls-lint` on the `PATH`. If one is missing,
+say which check you skipped.
 
 ## Rules
 
@@ -90,11 +89,10 @@ The `commit-msg` hook rejects a message that breaks these rules.
   `vale sync --plain-progress`, and copy the printed digest next to the URL.
 - `TokenIgnores` has no effect on commit messages.
 
-## Shared files
+## Config files
 
-`.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` come from
-`~/workspace/projects-boilerplate/templates`. Copy them only with its
-`scripts/apply.sh`, never from another project, and do not edit them here.
+`.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` set the formatting
+and lint rules for the whole repository. Change one only when the user requests it.
 
 ## Where things are
 

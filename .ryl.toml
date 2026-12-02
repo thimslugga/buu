@@ -24,7 +24,6 @@ hyphens = "enable"
 indentation = "enable"
 key-duplicates = "enable"
 key-ordering = "disable"
-line-length = "enable"
 new-line-at-end-of-file = "enable"
 new-lines = "enable"
 octal-values = "disable"
@@ -41,3 +40,8 @@ level = "warning"
 [lint.rules.truthy]
 level = "warning"
 check-keys = false
+
+# Pinned action SHAs and workflow comments run past 80 columns.
+[lint.rules.line-length]
+max = 100
+allow-non-breakable-inline-mappings = true
