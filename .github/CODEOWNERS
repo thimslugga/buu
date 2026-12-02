@@ -1,0 +1,49 @@
+# Code owners. GitHub asks the owners of every file a pull request changes to review it.
+# https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+#
+# The last pattern that matches a file decides its owners, so the default comes first.
+#
+# With one owner, turning on "Require review from Code Owners" in branch protection
+# blocks your own pull requests: an author cannot approve their own change. Turn it
+# on after you add a second owner or a team, or leave it off.
+
+# Default: everything.
+*                          @thimslugga
+
+# The rest of this file lists the paths that change what the project runs, trusts or
+# ships. They all have the same owner today. Giving each its own line means you can
+# hand one over later (to a team, say) without touching the others.
+
+# Source and tests.
+/src/                      @thimslugga
+/tests/                    @thimslugga
+
+# Supply chain: dependencies, their policy, and their updates.
+/Cargo.toml                @thimslugga
+/Cargo.lock                @thimslugga
+/deny.toml                 @thimslugga
+/.github/dependabot.yml    @thimslugga
+
+# What runs in CI and in the container.
+/.github/workflows/        @thimslugga
+/Containerfile             @thimslugga
+/.dockerignore             @thimslugga
+
+# Checks and hooks. These decide what can be committed.
+/prek.toml                 @thimslugga
+/justfile                  @thimslugga
+/scripts/                  @thimslugga
+/.gitleaks.toml            @thimslugga
+/.vale.ini                 @thimslugga
+/.vale-commit.ini          @thimslugga
+/.github/styles/config/    @thimslugga
+
+# Instructions and settings for coding agents.
+/AGENTS.md                 @thimslugga
+/.claude/                  @thimslugga
+
+# Documentation and the changelog setup.
+/README.md                 @thimslugga
+/DEVELOPMENT.md            @thimslugga
+/docs/                     @thimslugga
+/cliff.toml                @thimslugga

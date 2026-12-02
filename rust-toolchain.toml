@@ -1,0 +1,5 @@
+# rustup picks this up automatically. Needs Rust 1.96 or newer (Cargo.toml).
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

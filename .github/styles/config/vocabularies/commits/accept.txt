@@ -1,0 +1,1 @@
+# Terms accepted in commit messages: one regular expression per line.

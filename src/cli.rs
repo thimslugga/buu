@@ -1,0 +1,146 @@
+//! Command-line arguments.
+
+use std::path::PathBuf;
+
+use clap::Parser;
+
+/// A small terminal coding agent on the Strands Rust harness.
+#[derive(Debug, Parser)]
+#[command(name = "buu", version, about)]
+pub struct Cli {
+    /// Prompt. With no prompt on a terminal, starts the interactive UI.
+    pub prompt: Vec<String>,
+
+    /// Print mode: run the prompt, print the answer, exit.
+    #[arg(short = 'p', long)]
+    pub print: bool,
+
+    /// JSON mode: run the prompt, print one event per line, exit.
+    #[arg(long, conflicts_with = "rpc")]
+    pub json: bool,
+
+    /// RPC mode: JSON lines over stdin and stdout.
+    #[arg(long)]
+    pub rpc: bool,
+
+    /// Continue the most recent session in this directory.
+    #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
+    pub continue_last: bool,
+
+    /// Resume a session by id.
+    #[arg(long, value_name = "ID")]
+    pub resume: Option<String>,
+
+    /// List saved sessions and exit.
+    #[arg(long)]
+    pub list_sessions: bool,
+
+    /// With --list-sessions: show forks nested under their parents.
+    #[arg(long, requires = "list_sessions")]
+    pub tree: bool,
+
+    /// Do not save the session.
+    #[arg(long)]
+    pub no_session: bool,
+
+    /// Model, as `provider/name`.
+    #[arg(short, long, env = "BUU_MODEL")]
+    pub model: Option<String>,
+
+    /// Run tools without asking. Required for shell and edits in print and JSON modes.
+    #[arg(long)]
+    pub yolo: bool,
+
+    /// Run shell commands in bubblewrap (read-only except the project directory).
+    #[arg(long)]
+    pub sandbox: bool,
+
+    /// JSON file listing MCP servers.
+    #[arg(long, value_name = "FILE")]
+    pub mcp: Option<PathBuf>,
+
+    /// Extra skills directory (repeatable).
+    #[arg(long = "skills", value_name = "DIR")]
+    pub skills: Vec<PathBuf>,
+
+    /// Extra directory of disk tools (`*.toml` files; see the README).
+    #[arg(long = "tools", value_name = "DIR")]
+    pub tools: Vec<PathBuf>,
+
+    /// Config file (default: ~/.config/buu/config.toml).
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+}
+
+/// Which front end to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Interactive,
+    Print,
+    Json,
+    Rpc,
+}
+
+impl Cli {
+    /// The prompt as one string.
+    pub fn prompt_text(&self) -> String {
+        self.prompt.join(" ")
+    }
+
+    /// Picks the front end. `stdin_is_tty` is passed in so this stays testable.
+    pub fn mode(&self, stdin_is_tty: bool) -> Mode {
+        if self.rpc {
+            Mode::Rpc
+        } else if self.json {
+            Mode::Json
+        } else if self.print || (self.prompt.is_empty() && !stdin_is_tty) {
+            Mode::Print
+        } else {
+            Mode::Interactive
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Cli {
+        Cli::try_parse_from(std::iter::once("buu").chain(args.iter().copied())).unwrap()
+    }
+
+    #[test]
+    fn mode_selection() {
+        assert_eq!(parse(&[]).mode(true), Mode::Interactive);
+        assert_eq!(parse(&["hi"]).mode(true), Mode::Interactive);
+        assert_eq!(parse(&["-p", "hi"]).mode(true), Mode::Print);
+        assert_eq!(parse(&[]).mode(false), Mode::Print);
+        assert_eq!(parse(&["--json", "hi"]).mode(true), Mode::Json);
+        assert_eq!(parse(&["--rpc"]).mode(true), Mode::Rpc);
+    }
+
+    #[test]
+    fn conflicting_flags_rejected() {
+        assert!(Cli::try_parse_from(["buu", "--json", "--rpc"]).is_err());
+        assert!(Cli::try_parse_from(["buu", "-c", "--resume", "x"]).is_err());
+    }
+
+    #[test]
+    fn flags_after_the_prompt_are_still_flags() {
+        // The README shows `buu -p "summarise this repo" --yolo`. The flag must not
+        // be swallowed into the prompt text.
+        let cli = parse(&["-p", "summarise this repo", "--yolo"]);
+        assert!(cli.yolo, "--yolo after the prompt was read as prompt text");
+        assert_eq!(cli.prompt_text(), "summarise this repo");
+
+        let cli = parse(&["fix", "the", "bug", "--json", "--model", "anthropic/x"]);
+        assert!(cli.json);
+        assert_eq!(cli.model.as_deref(), Some("anthropic/x"));
+        assert_eq!(cli.prompt_text(), "fix the bug");
+    }
+
+    #[test]
+    fn prompt_joins_words() {
+        assert_eq!(parse(&["fix", "the", "bug"]).prompt_text(), "fix the bug");
+    }
+}

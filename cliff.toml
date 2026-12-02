@@ -1,0 +1,70 @@
+# git-cliff: changelog from Conventional Commits. https://git-cliff.org
+#
+#   just changelog             write CHANGELOG.md
+#   git cliff --unreleased     preview what is not released yet
+#   git cliff --bumped-version show the next version the commits imply
+#
+# Commit messages look like `feat(tui): add /fork` or `fix: stop the approval
+# box hiding the tool name`. Add `!` (`feat!: ...`) or a `BREAKING CHANGE:`
+# footer for a breaking change.
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to this project are documented here. The format follows \
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses \
+[Semantic Versioning](https://semver.org/).
+"""
+# One section per version, one list per group. git-cliff leaves a stray blank
+# line or two (after the header, at the end of the file); `just changelog` runs
+# `rumdl fmt` on the result to tidy them, so the file passes the Markdown lint.
+body = """
+
+{% if version %}\
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [Unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+
+{% for commit in commits %}\
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
+{{ commit.message | split(pat="\n") | first | upper_first | trim }}\
+{% if commit.breaking %} **(breaking)**{% endif %}
+{% endfor %}\
+{% endfor %}\
+"""
+footer = ""
+# Keep the template's own spacing so versions are separated by a blank line.
+trim = false
+
+[git]
+conventional_commits = true
+# Commits that are not Conventional Commits are left out, not guessed at.
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+filter_commits = false
+sort_commits = "oldest"
+topo_order = false
+tag_pattern = "v[0-9].*"
+
+# The first matching parser wins. The hidden `<!-- n -->` prefix only sorts the
+# groups into Keep a Changelog order; the template strips it.
+commit_parsers = [
+    { message = "^chore\\(release\\)", skip = true },
+    { message = "^feat", group = "<!-- 0 -->Added" },
+    { message = "^fix", group = "<!-- 2 -->Fixed" },
+    { message = "^perf", group = "<!-- 3 -->Performance" },
+    { message = "^refactor", group = "<!-- 1 -->Changed" },
+    { message = "^revert", group = "<!-- 5 -->Reverted" },
+    { message = "^docs?", group = "<!-- 4 -->Documentation" },
+    # Not user-facing: kept out of the changelog.
+    { message = "^(test|chore|ci|build|style)", skip = true },
+]
+
+[bump]
+# Before 1.0, a breaking change bumps the minor version, not the major.
+initial_tag = "0.1.0"

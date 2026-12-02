@@ -1,0 +1,16 @@
+# typos: source code spell checker. Run: `typos`
+
+[default.extend-words]
+# Deliberate misspelling in the TUI editing test (src/tui.rs).
+helo = "helo"
+# Streamed text chunk ("Hel" + "lo") in a TUI test.
+hel = "hel"
+# The TUI crate name.
+ratatui = "ratatui"
+
+[files]
+extend-exclude = [
+    "LICENSE",
+    "Cargo.lock",
+    "deny.toml",
+]

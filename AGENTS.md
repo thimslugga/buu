@@ -1,0 +1,105 @@
+# Agent instructions
+
+buu is a terminal coding agent in Rust, built on the Strands harness crates.
+`README.md` is for users and `DEVELOPMENT.md` is for contributors. Workspace rules
+in `~/workspace/AGENTS.md` also apply.
+
+## Commands
+
+```bash
+just check                    # run before you report a change as done
+just fmt                      # format Rust, Markdown, shell and YAML
+just test                     # all tests, offline, with a scripted model
+just prose                    # lint Markdown prose with Vale
+cargo test --test driver NAME # one integration test
+```
+
+`just check` needs `cargo-deny`, `rumdl`, `ryl`, `shellcheck`, `shfmt`, `hadolint`,
+`typos`, `vale` and `git-cliff` on the `PATH`. If one is missing, say which check you
+skipped.
+
+## Rules
+
+- Do not commit or push unless asked. Do not use `--no-verify` unless asked.
+- Do not call a real model API unless asked. `just acceptance` does, and it costs money.
+- Keep secrets out of files. Read keys from the environment.
+- Do not change the pinned versions of `strands` and `strands-harness`. Read
+  `docs/findings.md` before any change that touches them.
+- Edit files in this directory only.
+- Keep `scripts/install.sh` POSIX `sh`: no bash-only syntax, because users pipe it from
+  `curl`. Test it with a copy under another name, run from outside the checkout.
+- Leave the base image digests in `Containerfile` to Dependabot. Keep its Rust version
+  at least as new as `rust-version` in `Cargo.toml`. Add a path to `.dockerignore` only when
+  the build needs it.
+
+## Commit messages
+
+The `commit-msg` hook rejects a message that breaks these rules.
+
+- Write Conventional Commits: `type(scope): description`. Use `feat`, `fix`, `docs`,
+  `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` or `revert`.
+- Start the description in lowercase, in the imperative mood, with no full stop.
+  Keep the header under 101 characters.
+- Leave attribution out of commits and pull requests. The hook rejects
+  `Co-Authored-By`, `Assisted-by`, `Claude-Session` and `Generated with` lines.
+  `.claude/settings.json` turns off Claude Code's own.
+- Check a message with `scripts/vale-hook.sh commit FILE`.
+
+## Tests
+
+- Drive the agent with `strands::testing::MockModel`. Tests run offline, without an API key.
+- Put sandbox test projects under `target/`, not `/tmp`. Bubblewrap gives `/tmp` a
+  private tmpfs, which makes the parent directory writable and hides the escape
+  that the test looks for.
+- After you move the checkout, run `touch tests/*.rs`. Test binaries embed the
+  old path.
+
+## Rust
+
+- Edition 2024, `rust-version` 1.96. `unsafe` is forbidden. Clippy denies `dbg!`,
+  `todo!` and `unimplemented!`, and CI runs it with warnings as errors.
+- Front ends (`tui.rs`, `modes.rs`, `service.rs`) use `UiEvent`, not Strands types.
+  Strands types live in `driver.rs` and in the extension modules (`extension.rs`,
+  `protect.rs`, `sandbox.rs`, `disk_tools.rs`).
+- Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
+  `protect` check and the command wrapping in one hook for that reason.
+- The SDK starts plugins on the first run, so time a build together with a first run.
+
+## Markdown and prose
+
+- Run `just prose` and `just lint-md` after you edit Markdown. Vale applies the
+  Google style and the ai-tells rules, and it fails on errors.
+- Frequent failures: semicolons, a count lead-in such as `Two hooks run`, a `, so`
+  clause, `we` or `our`, a formal word such as `implement`, and a capital letter
+  after a colon. Put flagged example phrases in backticks, which Vale skips.
+- Instruction files (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`) also get the `Prompts`
+  style. Write commands, not advice. Skip `you should`, `make sure to`, vague verbs,
+  shouted words, dates and Windows-style paths. Stay under 300 words a section and
+  2,500 words a file.
+- Add a term that Vale flags wrongly to
+  `.github/styles/config/vocabularies/buu/accept.txt`. Do not switch a rule off.
+- Leave `docs/notes.md` (scratch notes) and `CHANGELOG.md` (generated) alone.
+
+## Vale and hooks
+
+- Edit only `.github/styles/config/vocabularies/buu/` and `.../commits/`. Everything
+  else in `.github/styles/` is downloaded, ignored by git and replaced by `vale sync`.
+- Keep commit-message rules in `.vale-commit.ini`. A section without a file
+  extension in `.vale.ini` makes `vale .` lint every file.
+- To update a Vale package, change its URL in `.vale.ini`, run
+  `vale sync --plain-progress`, and copy the printed digest next to the URL.
+- `TokenIgnores` has no effect on commit messages.
+
+## Shared files
+
+`.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` come from
+`~/workspace/projects-boilerplate/templates`. Copy them only with its
+`scripts/apply.sh`, never from another project, and do not edit them here.
+
+## Where things are
+
+- `docs/PLAN.md`: the plan and its status.
+- `docs/findings.md`: what was verified about the Strands crates.
+- `docs/adr/`, `docs/rfc/`, `docs/diagrams/`: empty so far. Record a design decision
+  as an ADR.
+- `DEVELOPMENT.md` holds the module map and the tool table. It also describes the hooks.

@@ -1,0 +1,23 @@
+# gitleaks: secret scanning. https://github.com/gitleaks/gitleaks
+# Used by the `gitleaks` hook in prek.toml and by `just secrets`.
+#
+# The default ruleset covers what this project handles: Anthropic API keys,
+# Anthropic admin keys and Amazon Bedrock API keys (tested with v8.30.1).
+# Older gitleaks (v8.25 checked) does not know the Anthropic rules, so keep the
+# prek hook `rev` and your installed gitleaks recent.
+
+title = "buu gitleaks config"
+
+[extend]
+useDefault = true
+
+# Build output and local state: large, generated, not source. Skipping them
+# also makes `gitleaks dir .` take seconds instead of minutes.
+[[allowlists]]
+description = "Generated files and local state"
+paths = [
+    '''(^|/)target/''',
+    '''(^|/)\.agent/''',
+    '''(^|/)\.(rumdl|ryl)_cache/''',
+    '''(^|/)Cargo\.lock$''',
+]

@@ -1,0 +1,2 @@
+# Terms Vale reports as errors: one regular expression per line.
+# None yet. Add wrong spellings of project names, for example a stray "Buu".

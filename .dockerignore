@@ -1,0 +1,7 @@
+# Build context for the Containerfile. Podman and Docker both read this file.
+# Send nothing but what the build needs: the manifest, the lockfile, and the source.
+# (target/ alone is gigabytes.)
+*
+!Cargo.toml
+!Cargo.lock
+!src/

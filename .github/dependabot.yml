@@ -1,0 +1,96 @@
+# Dependabot version updates. Docs:
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# Pull request titles use the project's commit convention (`build(deps): bump
+# ...`, `ci(deps): bump ...`), so they read the same as the rest of the history.
+# git-cliff leaves `build` and `ci` commits out of the changelog.
+#
+# Not covered, because Dependabot cannot read them: the packages pinned in
+# .vale.ini and the hook revisions in prek.toml. Update those by hand.
+# `rust-toolchain.toml` follows the floating `stable` channel. It has no pinned
+# version for Dependabot's `rust-toolchain` ecosystem to update.
+
+version: 2
+
+updates:
+  # Rust crates: Cargo.toml and Cargo.lock at the repository root.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Wait before proposing a release, so a bad or yanked one is caught first.
+    # Security updates ignore the cooldown.
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # The Strands crates are pinned with `=` because a 0.x minor release can
+      # break the API. Take patch releases of both in one pull request, and
+      # keep them together so the two versions always match.
+      strands:
+        patterns:
+          - strands
+          - strands-harness
+        update-types:
+          - patch
+      # Every other crate: one pull request for minor and patch updates.
+      # Major updates come as separate pull requests, one per crate.
+      rust-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      # Security fixes, batched into one pull request.
+      rust-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      # Upgrade strands and strands-harness to a new minor or major version by
+      # hand, after reading the changelog (see docs/PLAN.md).
+      - dependency-name: strands
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+      - dependency-name: strands-harness
+        update-types:
+          - version-update:semver-minor
+          - version-update:semver-major
+
+  # GitHub Actions used by the workflows in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Base images in the Containerfile. Both are pinned by tag and digest, and
+  # Dependabot updates the two together.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      container-images:
+        patterns:
+          - "*"

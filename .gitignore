@@ -1,0 +1,59 @@
+# Rust
+/target
+
+# buu session and memory state (can contain prompts and file contents)
+/.agent/
+
+# Lint caches
+.rumdl_cache/
+.ryl_cache/
+
+# Vale: `vale sync` installs the Google and ai-tells styles here. Keep only the
+# project vocabulary.
+.github/styles/*
+!.github/styles/config/
+.github/styles/config/*
+!.github/styles/config/vocabularies/
+.github/styles/config/vocabularies/*
+!.github/styles/config/vocabularies/buu/
+!.github/styles/config/vocabularies/commits/
+
+# Environments and secrets
+.env
+.envrc
+
+# Logs and local data
+logs/
+*.log
+*.pid
+
+# OS and editors
+.DS_Store
+*.swp
+.idea/*
+.vscode/*
+!.vscode/settings.json
+.zed/*
+
+# Kiro
+.kiro/*
+!.kiro/agents
+!.kiro/skills
+!.kiro/specs
+!.kiro/steering
+
+# Claude Code
+CLAUDE.local.md
+.claude/*
+!.claude/settings.json
+.claude/settings.local.json
+.claude/worktrees/
+.remember/
+
+# Codex and other agents
+.codex/*
+.agents/*
+
+# Git worktrees
+worktrees/
+.worktrees/

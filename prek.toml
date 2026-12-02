@@ -1,0 +1,124 @@
+# Configuration for `prek`, a git hook framework written in Rust.
+# https://prek.j178.dev   Install the hooks with: just hooks-install
+#:schema https://www.schemastore.org/prek.json
+
+# Fast, built-in file hygiene hooks (no downloads, no extra tools).
+[[repos]]
+repo = "builtin"
+hooks = [
+    { id = "check-added-large-files", args = ["--maxkb=750"], exclude = "^Cargo\\.lock$" },
+    { id = "check-case-conflict" },
+    { id = "check-executables-have-shebangs" },
+    { id = "check-merge-conflict" },
+    { id = "check-shebang-scripts-are-executable" },
+    { id = "check-toml" },
+    { id = "check-yaml" },
+    { id = "detect-private-key" },
+    { id = "end-of-file-fixer", exclude = "^LICENSE$" },
+    { id = "mixed-line-ending", args = ["--fix=lf"] },
+    { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md"], exclude = "^LICENSE$" },
+]
+
+# Secret scanning.
+[[repos]]
+repo = "https://github.com/gitleaks/gitleaks"
+rev = "v8.30.1"
+hooks = [{ id = "gitleaks" }]
+
+# Project tools. They run from your PATH, so they match `just check` exactly.
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "cargo-fmt"
+name = "cargo fmt"
+language = "system"
+entry = "cargo fmt --all --"
+types = ["rust"]
+pass_filenames = false
+
+[[repos.hooks]]
+id = "cargo-clippy"
+name = "cargo clippy"
+language = "system"
+entry = "cargo clippy --all-targets -- -D warnings"
+types = ["rust"]
+pass_filenames = false
+
+[[repos.hooks]]
+id = "rumdl"
+name = "rumdl check"
+language = "system"
+entry = "rumdl check"
+types = ["markdown"]
+
+[[repos.hooks]]
+id = "ryl"
+name = "ryl check"
+language = "system"
+entry = "ryl check"
+types = ["yaml"]
+
+[[repos.hooks]]
+id = "shellcheck"
+name = "shellcheck"
+language = "system"
+entry = "shellcheck"
+types = ["shell"]
+
+[[repos.hooks]]
+id = "shfmt"
+name = "shfmt"
+language = "system"
+entry = "shfmt -d"
+types = ["shell"]
+
+# Prose in the Markdown docs. Vale reads .vale.ini; scripts/vale-hook.sh installs
+# the styles first on a fresh clone.
+[[repos.hooks]]
+id = "vale"
+name = "vale"
+language = "system"
+entry = "scripts/vale-hook.sh docs"
+types = ["markdown"]
+
+# Commit messages: Conventional Commits, no filler, no attribution trailers.
+# Install with `just hooks-install` (it installs the commit-msg hook type too).
+[[repos.hooks]]
+id = "vale-commit-msg"
+name = "vale (commit message)"
+language = "system"
+entry = "scripts/vale-hook.sh commit"
+stages = ["commit-msg"]
+
+[[repos.hooks]]
+id = "hadolint"
+name = "hadolint"
+language = "system"
+entry = "hadolint"
+files = '(^|/)Containerfile$'
+
+[[repos.hooks]]
+id = "typos"
+name = "typos"
+language = "system"
+entry = "typos --force-exclude"
+
+# Slower checks run on push, not on every commit.
+[[repos.hooks]]
+id = "cargo-deny"
+name = "cargo deny"
+language = "system"
+entry = "cargo deny check"
+files = "^(Cargo\\.toml|Cargo\\.lock|deny\\.toml)$"
+pass_filenames = false
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "cargo-test"
+name = "cargo test"
+language = "system"
+entry = "cargo test --all-targets"
+types = ["rust"]
+pass_filenames = false
+stages = ["pre-push"]

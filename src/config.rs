@@ -1,0 +1,97 @@
+//! User configuration (`~/.config/buu/config.toml`) and XDG paths.
+//!
+//! Secrets never live here. Provider keys come from the environment.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// Contents of `config.toml`. Every field is optional.
+#[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// `provider/name` model string.
+    pub model: Option<String>,
+    /// JSON file listing MCP servers.
+    pub mcp_servers: Option<PathBuf>,
+    /// Extra skill directories.
+    pub skills: Vec<PathBuf>,
+    /// Approval policy: `ask` (default) or `off`.
+    pub approval: Option<String>,
+    /// Extra text appended to the system prompt.
+    pub instructions: Option<String>,
+    /// Paths or names the agent may not read, write or edit (for example `.env`, `~/.ssh`).
+    pub protect: Vec<String>,
+    /// Run `shell` commands in bubblewrap: read-only filesystem except the project.
+    pub sandbox: bool,
+    /// Extra writable paths inside the sandbox (for example `~/.cargo`).
+    pub sandbox_rw: Vec<PathBuf>,
+    /// Cut the network inside the sandbox (no downloads, no `cargo fetch`).
+    pub sandbox_offline: bool,
+}
+
+impl Config {
+    /// Parses TOML text.
+    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(text)
+    }
+
+    /// Loads the file at `path`. A missing file gives the default config.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+/// `$XDG_CONFIG_HOME/buu` or `~/.config/buu`.
+pub fn config_dir() -> Option<PathBuf> {
+    xdg("XDG_CONFIG_HOME", ".config").map(|p| p.join("buu"))
+}
+
+/// Default config file path.
+pub fn config_path() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("config.toml"))
+}
+
+/// Directory of prompt templates (`prompts/<name>.md`).
+pub fn prompts_dir() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("prompts"))
+}
+
+fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
+    match std::env::var_os(var) {
+        Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
+        _ => std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_all_fields() {
+        let c = Config::parse(
+            "model = \"anthropic/x\"\nmcp_servers = \"/m.json\"\nskills = [\"/s\"]\napproval = \"off\"\ninstructions = \"hi\"\nprotect = [\".env\"]\n",
+        )
+        .unwrap();
+        assert_eq!(c.model.as_deref(), Some("anthropic/x"));
+        assert_eq!(c.skills, [PathBuf::from("/s")]);
+        assert_eq!(c.approval.as_deref(), Some("off"));
+        assert_eq!(c.protect, [".env"]);
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        assert!(Config::parse("api_key = \"nope\"").is_err());
+    }
+
+    #[test]
+    fn missing_file_is_default() {
+        let c = Config::load(Path::new("/nonexistent/buu.toml")).unwrap();
+        assert_eq!(c, Config::default());
+    }
+}

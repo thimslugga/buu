@@ -1,0 +1,258 @@
+# Development
+
+How to build, test, and change buu. For how to use it, see the [README](README.md).
+Coding agents start with [AGENTS.md](AGENTS.md).
+
+## Prerequisites
+
+- Rust 1.96 or newer. `rust-toolchain.toml` selects the stable channel with
+  `rustfmt` and `clippy`.
+- [`just`](https://just.systems) runs every task.
+- The tools below, on your `PATH`. `just check` fails if one is missing.
+
+| Tool         | Used for                                         | Configuration                                                      |
+| ------------ | ------------------------------------------------ | ------------------------------------------------------------------ |
+| `cargo`      | Build, format, lint, and test                    | `rustfmt.toml`, `clippy.toml`, `rust-toolchain.toml`, `Cargo.toml` |
+| `cargo-deny` | Advisories, licenses, bans, and sources          | `deny.toml`                                                        |
+| `rumdl`      | Markdown layout and formatting                   | `.rumdl.toml`                                                      |
+| `ryl`        | YAML                                             | `.ryl.toml`                                                        |
+| `shellcheck` | Shell scripts                                    | `.shellcheckrc`                                                    |
+| `shfmt`      | Shell formatting                                 | `.editorconfig`                                                    |
+| `typos`      | Spelling in code and docs                        | `.typos.toml`                                                      |
+| `vale` 3.29+ | Prose in the Markdown files and commit messages  | `.vale.ini`, `.vale-commit.ini`, `.github/styles/`                 |
+| `gitleaks`   | Leaked secrets (`just secrets`)                  | `.gitleaks.toml`                                                   |
+| `git-cliff`  | The changelog                                    | `cliff.toml`                                                       |
+| `prek`       | Git hooks                                        | `prek.toml`                                                        |
+| `hadolint`   | The Containerfile                                | none                                                               |
+| `podman`     | Building the image (`just container-build` only) | `Containerfile`, `.dockerignore`                                   |
+
+`.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` are shared with
+the other projects in this workspace. They come from `projects-boilerplate/templates`
+(copy them with its `scripts/apply.sh`) and should stay identical.
+
+## Tasks
+
+Run `just` to list every recipe. The ones you use most:
+
+| Recipe                          | What it does                                                                |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `just check`                    | Format check, every linter, and the tests                                   |
+| `just fmt`                      | Format Rust, Markdown, shell, and YAML                                      |
+| `just lint`                     | Clippy, rumdl, shellcheck, ryl, typos, cargo-deny and Vale                  |
+| `just test`                     | All tests. They use a scripted model, so no credentials or network          |
+| `just run -p "..." --yolo`      | Run buu with arguments                                                      |
+| `just prose`                    | Lint the prose with Vale. Add `--minAlertLevel=suggestion` to see more      |
+| `just hooks-install`            | Install the git hooks                                                       |
+| `just acceptance`               | Live check against a real provider. It makes real API calls and needs a key |
+| `just startup`                  | Time an agent build and one scripted run (release build)                    |
+| `just secrets`                  | Scan the working tree for secrets. `secrets-history` scans the history      |
+| `just changelog`                | Write `CHANGELOG.md`                                                        |
+
+## Project layout
+
+```text
+src/            the crate (a library plus the `buu` binary in main.rs)
+tests/          integration tests, and fixtures for them
+scripts/        acceptance.sh (live check), install.sh (installer) and vale-hook.sh
+                (prek hooks)
+Containerfile   the container image, with .dockerignore as its build context
+docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
+                diagrams/ and notes.md (scratch notes)
+.github/        CI workflow, Dependabot config, CODEOWNERS, and the Vale styles directory
+```
+
+| Module in `src/` | Role                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `main.rs`        | Program entry. Builds the driver, then starts the chosen front end                   |
+| `cli.rs`         | Command-line options and mode selection                                              |
+| `config.rs`      | `config.toml` and the XDG paths                                                      |
+| `driver.rs`      | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
+| `service.rs`     | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
+| `modes.rs`       | Print, JSON and RPC front ends, and the exit codes                                   |
+| `tui.rs`         | The interactive terminal UI                                                          |
+| `commands.rs`    | Slash commands and prompt templates                                                  |
+| `sessions.rs`    | Listing saved sessions and their forks                                               |
+| `protect.rs`     | The path-protection plugin                                                           |
+| `sandbox.rs`     | Wraps `shell` commands in bubblewrap                                                 |
+| `disk_tools.rs`  | Tools described by TOML files                                                        |
+| `extension.rs`   | The `Extension` trait for compiled-in tools and plugins                              |
+
+## Testing
+
+`just test` runs unit tests and the integration tests in `tests/`. They drive the
+agent with `strands::testing::MockModel`, which plays back scripted turns. The tests
+run offline and work without an API key.
+
+- `tests/driver.rs`: tools, approvals, sessions, forks, compaction, RPC, and the
+  print and JSON modes.
+- `tests/mcp_skills.rs`: a real stdio MCP server (`tests/fixtures/mcp_fake.py`, needs
+  `python3`) and skills loaded from a directory.
+- `tests/sandbox.rs`: real bubblewrap. The tests skip themselves when `bwrap` does not work.
+- `tests/disk_tools.rs`: disk tools run as real programs.
+- `tests/startup.rs`: a timing measurement, ignored by default. Run it with `just startup`.
+
+`just acceptance` is the one live check. It builds a scratch repo with a failing test,
+asks buu to fix it, then resumes the session. It needs `ANTHROPIC_API_KEY` (or AWS
+credentials with `BUU_MODEL=bedrock/...`) and costs real API calls.
+
+Test binaries embed the checkout's path (`CARGO_MANIFEST_DIR`). After you move the
+repository, run `touch tests/*.rs`. Otherwise the fixture tests fail.
+
+## Git hooks
+
+Install them with `just hooks-install`. prek runs these hooks:
+
+- On commit, prek runs file checks (large files, case conflicts, shebangs, merge
+  markers, TOML and YAML syntax, private keys, final newlines, line endings,
+  trailing whitespace), `gitleaks`, `cargo fmt`, `cargo clippy`, `rumdl`, `ryl`,
+  `shellcheck`, `shfmt`, `hadolint`, `typos`, and Vale on the Markdown files you changed.
+- On `commit-msg`, Vale checks the message (next section).
+- On push, it runs `cargo deny check` and `cargo test`.
+
+`just hooks-run` runs every hook on every tracked file. Skip the hooks once with
+`git commit --no-verify` or `git push --no-verify`.
+
+## Commit messages
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
+`git-cliff` builds the changelog from them, and it drops a commit that does not
+parse. The `commit-msg` hook rejects a message that:
+
+- has no type, colon and space (`fix: ...`, `feat(tui): ...`), or has a type other
+  than `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`,
+  `chore` or `revert`
+- has no blank line after the subject, a header over 100 characters, a capital
+  letter at the start of the description, or a full stop at the end
+- is not in the imperative mood (`added the sandbox` fails, `add the sandbox` passes)
+- contains filler such as `This commit adds`, buzzwords such as `comprehensive tests`,
+  unquantified claims such as `significantly faster`, or a trailing justification
+- carries a `Co-Authored-By`, `Assisted-by`, `Claude-Session` or `Generated with`
+  trailer. This project keeps attribution trailers out of its history.
+
+`Signed-off-by` and `BREAKING CHANGE:` footers are fine. Merge, revert, `fixup!`
+and `squash!` messages are skipped. Test a message without committing:
+
+```bash
+scripts/vale-hook.sh commit message.txt
+```
+
+`.claude/settings.json` turns off Claude Code's own attribution (the
+`Co-Authored-By` trailer, the pull request line, and the `Claude-Session` link
+that cloud and Remote Control sessions add), so the agent does not write trailers
+that the hook would reject.
+
+## Prose
+
+Vale lints the Markdown files with the built-in `Vale` checks, the `Google` developer
+documentation style, and `ai-tells`, a set of patterns common in AI-written prose.
+It exits non-zero only for errors. Markdown layout is `rumdl`'s job.
+
+The instruction files `AGENTS.md`, `CLAUDE.md` and `SKILL.md` (at any depth) also get
+the `Prompts` style. It flags advice where a command belongs (`you should`,
+`make sure to`), vague verbs, heavy emphasis, dates that go stale, Windows-style paths,
+and files or sections that grow too long to read on every turn. For a skill it also
+checks the name and the description in the front matter. Path, skill-name, front-matter
+and third-person problems are errors and block a commit. The other rules are warnings,
+so they show up but do not block.
+
+- **Styles directory.** `.github/styles/`. `vale sync` fills it. Git ignores
+  everything in it except the project vocabularies in
+  `config/vocabularies/buu/` (project terms) and `config/vocabularies/commits/`
+  (rejected trailers). Add a term that Vale flags wrongly to `buu/accept.txt`.
+- **Pinned packages.** `.vale.ini` pins each package to a release URL and the
+  SHA-256 digest of its archive, and `vale sync` refuses an archive that has
+  changed. To update one, change its URL, run `vale sync --plain-progress` to print
+  the new digest, and copy the digest into `.vale.ini`.
+- **No global config.** The hooks and `just prose` run Vale with `--no-global`.
+  A styles directory in your home folder cannot change the result.
+- **Missing styles.** A hook run installs any pinned package that has no directory in
+  the styles directory. That happens on a fresh clone and after a pull that adds a
+  package. It needs the network.
+- **Commit rules live in their own file.** `.vale-commit.ini` holds the commit
+  message rules. A section for commit messages in `.vale.ini` makes `vale .` lint
+  every file in the tree, about ten times slower.
+- **Ignored paths.** `target/`, `.agent/`, the styles directory, `tests/fixtures/`,
+  `CHANGELOG.md` and `docs/notes.md`.
+
+## Secrets
+
+`gitleaks` runs on commit and through `just secrets`. `.gitleaks.toml` extends the
+default rules, which cover Anthropic and Bedrock keys from gitleaks 8.30, so keep
+gitleaks and the hook revision in `prek.toml` recent. It skips `target/`, `.agent/`,
+the lint caches and `Cargo.lock`. Keep keys in the environment. A key file such as
+`~/.config/buu/env` stays outside the repository.
+
+## Dependencies
+
+Dependabot (`.github/dependabot.yml`) proposes Cargo updates weekly, and GitHub
+Actions and container base image updates monthly, each after a cooldown of 3 to 14
+days. Minor and patch
+updates of ordinary crates arrive as one pull request. The `strands` and
+`strands-harness` crates are pinned with `=` because a 0.x minor release can break
+the API, so Dependabot proposes only their patch releases, together. Move them to a
+new minor or major version by hand, after reading `docs/findings.md`.
+
+Dependabot cannot update the Vale packages or the hook revisions in `prek.toml`.
+Update those by hand. `rust-toolchain.toml` follows the floating `stable` channel, so
+it has no pinned version to update. `cargo deny check` covers advisories and
+licenses.
+
+## Container image
+
+The `Containerfile` builds a small runtime image: the `buu` binary, `bash`, `git` and
+the CA certificates, running as user `1000:1000` in `/work`. `just container-build`
+builds it with podman. The build has two stages. The first compiles on the official
+Rust image, whose version must be at least the `rust-version` in `Cargo.toml`. The
+second copies the binary onto Debian slim, the same release. The glibc versions then
+match.
+`.dockerignore` limits the build context to `Cargo.toml`, `Cargo.lock` and `src/`.
+
+Both base images are pinned by tag and digest, and Dependabot updates the two
+together. To bump one by hand, read the new digest with
+`skopeo inspect --format '{{.Digest}}' docker://IMAGE:TAG`. API keys come from the
+environment at run time. `buu --sandbox` does not work in the image, because
+bubblewrap needs user namespaces.
+
+## Installer
+
+`scripts/install.sh` installs buu. It is POSIX `sh` because it is meant to run from
+`curl`. It prints `::` status lines, a colored banner, and a "Get started" footer. Set
+`NO_COLOR` to turn the colors off.
+
+- **Source mode**, the default inside a checkout, runs `cargo install --locked` into a
+  temporary root and reuses the checkout's `target/` directory. It first checks that
+  Rust is at least the `rust-version` in `Cargo.toml`.
+- **Release mode**, the default anywhere else, finds the latest release through the
+  GitHub API. It downloads `buu-<linux|macos>-<amd64|arm64>` and `SHA256SUMS`, then
+  installs only if the checksum matches. A release needs exactly those assets. No
+  workflow produces them yet.
+
+The binary goes to `INSTALL_DIR`, else `/usr/local/bin` when that is writable, else
+`~/.local/bin`. The script never calls `sudo`. It copies the binary beside the target
+and renames it, so replacing a running buu works. `BUU_REPO`, `BUU_API_URL` and
+`BUU_DOWNLOAD_URL` point it at a fork or a mirror. To test release mode without a
+release, serve a directory that copies GitHub's layout with `python3 -m http.server`
+and set those variables to its address.
+
+## Changelog and releases
+
+`just changelog` writes `CHANGELOG.md` from the commit history. `feat` commits go
+under Added, `fix` under Fixed, `perf` under Performance, `refactor` under Changed,
+`docs` under Documentation and `revert` under Reverted. `test`, `chore`, `ci`,
+`build` and `style` commits are left out. `just changelog-preview` shows what is not
+released yet, and `just next-version` shows the version the commits imply.
+`just release` builds with thin LTO and strips the binary.
+
+## CI
+
+`.github/workflows/ci.yml` runs `cargo fmt --check`, `cargo clippy -D warnings`,
+`cargo test --all-targets` and `cargo-deny`. It does not run the Markdown, YAML,
+shell, spelling or prose checks, so `just check` is stricter than CI.
+
+## Code owners
+
+`.github/CODEOWNERS` names `@thimslugga` as the owner of every path. The paths that
+change what the project runs, trusts or releases have their own lines, so you can give
+one to another owner later. The last pattern that matches a path decides its owner.
+With one owner, leave "Require review from Code Owners" off, because GitHub does not
+let an author approve their own pull request. Add a second owner or a team first.

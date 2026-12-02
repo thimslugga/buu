@@ -1,0 +1,43 @@
+# ryl: YAML lint and format (https://ryl-docs.pages.dev). Start from the
+# default preset (`ryl init`). Run: `ryl check .`
+
+[files]
+yaml = [
+    "*.yaml",
+    "*.yml",
+    ".yamllint",
+]
+
+[lint.rules]
+anchors = "enable"
+braces = "enable"
+brackets = "enable"
+colons = "enable"
+commas = "enable"
+# GitHub workflow files do not start with `---`.
+document-start = "disable"
+document-end = "disable"
+empty-lines = "enable"
+empty-values = "disable"
+float-values = "disable"
+hyphens = "enable"
+indentation = "enable"
+key-duplicates = "enable"
+key-ordering = "disable"
+line-length = "enable"
+new-line-at-end-of-file = "enable"
+new-lines = "enable"
+octal-values = "disable"
+quoted-strings = "disable"
+trailing-spaces = "enable"
+
+[lint.rules.comments]
+level = "warning"
+
+[lint.rules.comments-indentation]
+level = "warning"
+
+# `on:` is a key in GitHub workflows, not a boolean: only check values.
+[lint.rules.truthy]
+level = "warning"
+check-keys = false

@@ -1,0 +1,5 @@
+# Trailers this project does not want in commit messages: one regular expression per line.
+# These run only on commit messages (see .vale-commit.ini).
+(?i)co-authored-by
+(?i)assisted-by
+(?i)claude-session

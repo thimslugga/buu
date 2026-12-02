@@ -1,0 +1,202 @@
+# buu: project tasks. Run `just` to list them.
+# Needs: cargo, cargo-deny, rumdl, ryl, shellcheck, shfmt, typos, prek, git-cliff,
+# hadolint, gitleaks (`just secrets` only; the prek hook builds its own copy), vale
+# (`just prose`), and podman (`just container-build` only).
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set positional-arguments
+set dotenv-load := false
+
+bin := "target/debug/buu"
+
+# List the recipes.
+[private]
+default:
+    @just --list --unsorted
+
+# ---- build -----------------------------------------------------------------
+
+# Debug build.
+[group('build')]
+build:
+    cargo build
+
+# Optimized build (thin LTO, stripped).
+[group('build')]
+release:
+    cargo build --release
+
+# Install buu into ~/.cargo/bin.
+[group('build')]
+install:
+    cargo install --path . --locked
+
+# Build the container image with podman. The result is tagged `buu`.
+[group('build')]
+container-build:
+    podman build --tag buu --file Containerfile .
+
+# Build the API docs.
+[group('build')]
+doc:
+    cargo doc --no-deps
+
+# Run buu. Example: just run -p "list the files" --yolo
+[group('build')]
+run *args:
+    cargo run --quiet -- "$@"
+
+# ---- test ------------------------------------------------------------------
+
+# Run all tests. They use a scripted model: no credentials or network needed.
+[group('test')]
+test:
+    cargo test --all-targets
+
+# Live acceptance check: fixes a seeded failing test (real API calls, needs a provider key).
+[group('test')]
+acceptance: build
+    scripts/acceptance.sh {{ bin }}
+
+# Time building an agent and one scripted run (release build).
+[group('test')]
+startup:
+    cargo test --release --test startup -- --ignored --nocapture
+
+# ---- format ----------------------------------------------------------------
+
+# Format everything: Rust, Markdown, shell, YAML.
+[group('format')]
+fmt: fmt-rust fmt-md fmt-sh fmt-yaml
+
+# Format Rust.
+[group('format')]
+fmt-rust:
+    cargo fmt --all
+
+# Format Markdown.
+[group('format')]
+fmt-md:
+    rumdl fmt .
+
+# Format shell scripts.
+[group('format')]
+fmt-sh:
+    shfmt -w scripts
+
+# Format YAML.
+[group('format')]
+fmt-yaml:
+    ryl format .
+
+# Check formatting without changing files.
+[group('format')]
+fmt-check:
+    cargo fmt --all -- --check
+    rumdl fmt --check .
+    shfmt -d scripts
+
+# ---- lint ------------------------------------------------------------------
+
+# Run every linter.
+[group('lint')]
+lint: lint-rust lint-md lint-sh lint-yaml lint-container typos deny prose
+
+# Clippy with warnings as errors.
+[group('lint')]
+lint-rust:
+    cargo clippy --all-targets -- -D warnings
+
+# Lint Markdown.
+[group('lint')]
+lint-md:
+    rumdl check .
+
+# Lint shell scripts.
+[group('lint')]
+lint-sh:
+    shellcheck scripts/*.sh
+
+# Lint YAML.
+[group('lint')]
+lint-yaml:
+    ryl check .
+
+# Lint the Containerfile.
+[group('lint')]
+lint-container:
+    hadolint Containerfile
+
+# Check spelling in code and docs.
+[group('lint')]
+typos:
+    typos
+
+# Check advisories, licenses, bans and sources.
+[group('lint')]
+deny:
+    cargo deny check
+
+# Install the Vale styles (Google, ai-tells) into .github/styles. Run once, and after editing .vale.ini.
+[group('lint')]
+vale-sync:
+    vale --no-global sync
+
+# Lint the prose with Vale (run `just vale-sync` once first). Example: just prose --minAlertLevel=suggestion
+[group('lint')]
+prose *args:
+    vale --no-global "$@" .
+
+# Scan the working tree for secrets (needs gitleaks on PATH).
+[group('lint')]
+secrets:
+    gitleaks dir . --redact --no-banner
+
+# Scan the whole git history for secrets.
+[group('lint')]
+secrets-history:
+    gitleaks git . --redact --no-banner
+
+# ---- all-in-one ------------------------------------------------------------
+
+# What CI runs: formatting, lints, tests.
+[group('ci')]
+check: fmt-check lint test
+
+# ---- release ---------------------------------------------------------------
+
+# Write CHANGELOG.md from the Conventional Commits (git-cliff, then tidy).
+[group('release')]
+changelog:
+    git cliff --output CHANGELOG.md
+    rumdl fmt CHANGELOG.md
+
+# Show the changes that are not released yet.
+[group('release')]
+changelog-preview:
+    git cliff --unreleased
+
+# Show the next version the commits imply.
+[group('release')]
+next-version:
+    git cliff --bumped-version
+
+# ---- git hooks -------------------------------------------------------------
+
+# Install the git hooks (prek): the pre-commit checks, the commit-message check, and
+# the pre-push checks (cargo deny and the tests).
+[group('hooks')]
+hooks-install:
+    prek install --prepare-hooks --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
+
+# Run every hook on every tracked file.
+[group('hooks')]
+hooks-run:
+    prek run --all-files
+
+# ---- housekeeping ----------------------------------------------------------
+
+# Remove build output.
+[group('housekeeping')]
+clean:
+    cargo clean

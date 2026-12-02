@@ -1,0 +1,167 @@
+//! Non-interactive front ends: print, JSON and RPC.
+
+use std::io::Write;
+
+use serde_json::json;
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::mpsc;
+
+use crate::driver::{ApprovalRequest, UiEvent};
+use crate::service::{Command, Service};
+
+/// Exit codes. Stable: scripts may rely on them.
+pub mod exit {
+    pub const OK: i32 = 0;
+    /// The agent run failed.
+    pub const AGENT_ERROR: i32 = 1;
+    /// Bad command line.
+    pub const USAGE: i32 = 2;
+    /// Config or start-up failure.
+    pub const SETUP: i32 = 3;
+    /// Cancelled by the user.
+    pub const CANCELLED: i32 = 130;
+}
+
+/// Runs one prompt, then shuts the agent down. `json` selects one-event-per-line
+/// output on `out`; otherwise assistant text goes to `out` and tool markers and
+/// notices go to `err`. Returns the process exit code.
+pub async fn run_oneshot(
+    mut svc: Service,
+    prompt: String,
+    json: bool,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> i32 {
+    let _ = svc.commands.send(Command::Prompt(prompt));
+    let _ = svc.commands.send(Command::Shutdown);
+    let mut code = exit::AGENT_ERROR;
+    while let Some(ev) = svc.events.recv().await {
+        if json {
+            if let Ok(line) = serde_json::to_string(&ev) {
+                let _ = writeln!(out, "{line}");
+                let _ = out.flush();
+            }
+        } else {
+            match &ev {
+                UiEvent::Text { text } => {
+                    let _ = write!(out, "{text}");
+                    let _ = out.flush();
+                }
+                UiEvent::ToolStart { name, .. } => {
+                    let _ = writeln!(err, "[{name}]");
+                }
+                UiEvent::ToolEnd {
+                    name, ok: false, ..
+                } => {
+                    let _ = writeln!(err, "[{name} failed]");
+                }
+                UiEvent::Notice { message } => {
+                    let _ = writeln!(err, "{message}");
+                }
+                UiEvent::Error { message } => {
+                    let _ = writeln!(err, "error: {message}");
+                }
+                UiEvent::Cancelled => {
+                    let _ = writeln!(err, "cancelled");
+                }
+                UiEvent::Done { .. } => {
+                    let _ = writeln!(out);
+                }
+                UiEvent::ToolEnd { .. } => {}
+            }
+        }
+        match ev {
+            UiEvent::Done { .. } => code = exit::OK,
+            UiEvent::Cancelled => code = exit::CANCELLED,
+            UiEvent::Error { .. } => code = exit::AGENT_ERROR,
+            _ => {}
+        }
+        if ev.is_terminal() {
+            break;
+        }
+    }
+    let _ = svc.task.await;
+    code
+}
+
+/// One input line of the RPC protocol.
+#[derive(Debug, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum RpcIn {
+    Prompt { text: String },
+    Cancel,
+    Model { model: String },
+    NewSession,
+    Fork,
+    Compact,
+    Resume { id: String },
+    Approval { id: u64, approve: bool },
+    Shutdown,
+}
+
+/// JSON-lines RPC: reads commands from `input`, writes events to `output`.
+///
+/// Output lines are `UiEvent` objects plus `{"type":"ready","session":..}` and
+/// `{"type":"approval_request","id":N,"prompt":..}`. A malformed input line
+/// gets `{"type":"error","message":..}` and does not stop the server.
+pub async fn serve_rpc<R, W>(
+    mut svc: Service,
+    mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
+    session_id: String,
+    input: R,
+    mut output: W,
+) -> i32
+where
+    R: tokio::io::AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    async fn emit<W: AsyncWrite + Unpin>(w: &mut W, v: serde_json::Value) {
+        let _ = w.write_all(format!("{v}\n").as_bytes()).await;
+        let _ = w.flush().await;
+    }
+    emit(&mut output, json!({"type": "ready", "session": session_id})).await;
+    let mut lines = input.lines();
+    let mut waiting: std::collections::HashMap<u64, tokio::sync::oneshot::Sender<bool>> =
+        Default::default();
+    let mut next_id = 0u64;
+    loop {
+        tokio::select! {
+            line = lines.next_line() => {
+                let Ok(Some(line)) = line else { break };
+                if line.trim().is_empty() { continue }
+                match serde_json::from_str::<RpcIn>(&line) {
+                    Ok(RpcIn::Prompt { text }) => { let _ = svc.commands.send(Command::Prompt(text)); }
+                    Ok(RpcIn::Cancel) => svc.cancel.notify_one(),
+                    Ok(RpcIn::Model { model }) => { let _ = svc.commands.send(Command::SwitchModel(model)); }
+                    Ok(RpcIn::Compact) => {
+                        let _ = svc.commands.send(Command::Compact);
+                    }
+                    Ok(RpcIn::Fork) => {
+                        let _ = svc.commands.send(Command::Fork);
+                    }
+                    Ok(RpcIn::NewSession) => { let _ = svc.commands.send(Command::NewSession); }
+                    Ok(RpcIn::Resume { id }) => { let _ = svc.commands.send(Command::Resume(id)); }
+                    Ok(RpcIn::Approval { id, approve }) => {
+                        if let Some(tx) = waiting.remove(&id) { let _ = tx.send(approve); }
+                    }
+                    Ok(RpcIn::Shutdown) => break,
+                    Err(e) => emit(&mut output, json!({"type": "error", "message": format!("bad input: {e}")})).await,
+                }
+            }
+            Some(req) = approvals.recv() => {
+                next_id += 1;
+                waiting.insert(next_id, req.reply);
+                emit(&mut output, json!({"type": "approval_request", "id": next_id, "prompt": req.prompt})).await;
+            }
+            Some(ev) = svc.events.recv() => {
+                if let Ok(v) = serde_json::to_value(&ev) { emit(&mut output, v).await; }
+            }
+        }
+    }
+    // Pending approvals are denied by dropping their senders.
+    drop(waiting);
+    svc.cancel.notify_one();
+    let _ = svc.commands.send(Command::Shutdown);
+    let _ = svc.task.await;
+    exit::OK
+}
