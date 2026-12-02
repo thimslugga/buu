@@ -9,7 +9,7 @@ buu is a terminal coding agent in Rust, built on the Strands harness crates.
 just check                    # run before you report a change as done
 just fmt                      # format Rust, Markdown, shell and YAML
 just test                     # all tests, offline, with a scripted model
-just prose                    # lint Markdown prose with Vale
+just lint-prose               # lint Markdown prose with Vale
 cargo test --test driver NAME # one integration test
 ```
 
@@ -59,14 +59,14 @@ The `commit-msg` hook rejects a message that breaks these rules.
   `todo!` and `unimplemented!`, and CI runs it with warnings as errors.
 - Front ends (`tui.rs`, `modes.rs`, `service.rs`) use `UiEvent`, not Strands types.
   Strands types live in `driver.rs` and in the extension modules (`extension.rs`,
-  `protect.rs`, `sandbox.rs`, `disk_tools.rs`).
+  `protect.rs`, `sandbox.rs`, `cli_tools.rs`).
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
   `protect` check and the command wrapping in one hook for that reason.
 - The SDK starts plugins on the first run, so time a build together with a first run.
 
 ## Markdown and prose
 
-- Run `just prose` and `just lint-md` after you edit Markdown. Vale applies the
+- Run `just lint-prose` and `just lint-md` after you edit Markdown. Vale applies the
   Google style and the ai-tells rules, and it fails on errors.
 - Frequent failures: semicolons, a count lead-in such as `Two hooks run`, a `, so`
   clause, `we` or `our`, a formal word such as `implement`, and a capital letter
@@ -98,6 +98,6 @@ and lint rules for the whole repository. Change one only when the user requests 
 
 - `docs/PLAN.md`: the plan and its status.
 - `docs/findings.md`: what was verified about the Strands crates.
-- `docs/adr/`, `docs/rfc/`, `docs/diagrams/`: empty so far. Record a design decision
-  as an ADR.
+- `docs/adr/` and `docs/rfc/`: design decisions and proposals, with templates in
+  `docs/templates/`. `DEVELOPMENT.md` describes the workflow. `docs/diagrams/` is empty so far.
 - `DEVELOPMENT.md` holds the module map and the tool table. It also describes the hooks.

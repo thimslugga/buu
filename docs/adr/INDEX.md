@@ -1,0 +1,15 @@
+# Architecture decision records
+
+Start here to find out why buu works the way it does. To record a choice,
+copy the [ADR template](../templates/adr.md) and follow the
+[contributor workflow](../../DEVELOPMENT.md#proposals-and-decisions).
+
+<!-- rumdl-disable MD060 -->
+<!-- BEGIN INDEX: edit by hand -->
+
+| ID | Title | Status | Date |
+|----|-------|--------|------|
+| [0001](0001-use-the-strands-harness.md) | build buu on the agent harness | accepted | 2026-12-02 |
+
+<!-- END INDEX -->
+<!-- rumdl-enable MD060 -->

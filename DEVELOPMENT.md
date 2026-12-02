@@ -36,19 +36,19 @@ and lint rules for the whole repository.
 
 Run `just` to list every recipe. The ones you use most:
 
-| Recipe                          | What it does                                                                |
-| ------------------------------- | --------------------------------------------------------------------------- |
-| `just check`                    | Format check, every linter, and the tests                                   |
-| `just fmt`                      | Format Rust, Markdown, shell, and YAML                                      |
-| `just lint`                     | Clippy, rumdl, shellcheck, ryl, typos, cargo-deny and Vale                  |
-| `just test`                     | All tests. They use a scripted model, so no credentials or network          |
-| `just run -p "..." --yolo`      | Run buu with arguments                                                      |
-| `just prose`                    | Lint the prose with Vale. Add `--minAlertLevel=suggestion` to see more      |
-| `just hooks-install`            | Install the git hooks                                                       |
-| `just acceptance`               | Live check against a real provider. It makes real API calls and needs a key |
-| `just startup`                  | Time an agent build and one scripted run (release build)                    |
-| `just secrets`                  | Scan the working tree for secrets. `secrets-history` scans the history      |
-| `just changelog`                | Write `CHANGELOG.md`                                                        |
+| Recipe                     | What it does                                                                |
+| -------------------------- | --------------------------------------------------------------------------- |
+| `just check`               | Format check, every linter, and the tests                                   |
+| `just fmt`                 | Format Rust, Markdown, shell, and YAML                                      |
+| `just lint`                | Clippy, rumdl, shellcheck, ryl, typos, cargo-deny and Vale                  |
+| `just test`                | All tests. They use a scripted model, so no credentials or network          |
+| `just run -p "..." --yolo` | Run buu with arguments                                                      |
+| `just lint-prose`          | Lint the prose with Vale. Add `--minAlertLevel=suggestion` to see more      |
+| `just hooks-install`       | Install the git hooks                                                       |
+| `just acceptance`          | Live check against a real provider. It makes real API calls and needs a key |
+| `just startup`             | Time an agent build and one scripted run (release build)                    |
+| `just secrets`             | Scan the working tree for secrets. `secrets-history` scans the history      |
+| `just changelog`           | Write `CHANGELOG.md`                                                        |
 
 ## Project layout
 
@@ -76,8 +76,41 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 | `sessions.rs`    | Listing saved sessions and their forks                                               |
 | `protect.rs`     | The path-protection plugin                                                           |
 | `sandbox.rs`     | Wraps `shell` commands in bubblewrap                                                 |
-| `disk_tools.rs`  | Tools described by TOML files                                                        |
+| `cli_tools.rs`   | Command-line tool definitions and execution                                          |
 | `extension.rs`   | The `Extension` trait for compiled-in tools and plugins                              |
+
+## Proposals and decisions
+
+Open a request for comments (RFC) when a change needs design review. A change
+to the stdio RPC protocol may need input from client authors about compatibility.
+Record a settled choice that is costly to reverse in
+an architecture decision record (ADR). A bug fix that restores documented
+behavior can go straight to a pull request.
+
+1. Copy the [RFC template](docs/templates/rfc.md) into `docs/rfc/`, or the
+   [ADR template](docs/templates/adr.md) into `docs/adr/`. Each directory has
+   its own sequence starting at `0001`. Use the next number in the filename
+   (`NNNN-short-title.md`), the quoted `id` field, and the heading.
+2. For an RFC, list its author and reviewers. Add the draft to the open
+   [RFC index](docs/rfc/INDEX.md). When ready for feedback, set the status to
+   `in-review` and discuss the proposal in its pull request. Refresh the
+   `updated` date and index row when the status changes.
+3. When the maintainer accepts a proposal, record each lasting choice in an
+   accepted ADR and link back to the RFC in its context. Set the RFC status to
+   `approved`, list the quoted ADR IDs in `adr`, and move the index row to
+   Closed with links to those ADRs. For `rejected` or `withdrawn`, put the
+   reason in `outcome` and in the closed row. Fill in Decision when closing.
+4. For a choice already made, go directly to an ADR and cite where the team
+   agreed to it. Add a row to the [ADR index](docs/adr/INDEX.md) in number
+   order. Preserve the rationale once committed. To replace an accepted ADR,
+   write a new one and link the two using `supersedes` and `superseded_by`.
+   Mark the old record `superseded`, or `deprecated` if it has no replacement.
+
+Refresh the marked index tables in the same pull request. List open RFCs by
+most recent update first and closed RFCs by oldest update first. For a tied
+date, sort by ID in the same direction. Run `just lint-prose` and `just lint-md`.
+During review, check the index against the document and follow the links
+between approved RFCs and ADRs.
 
 ## Testing
 
@@ -90,7 +123,7 @@ run offline and work without an API key.
 - `tests/mcp_skills.rs`: a real stdio MCP server (`tests/fixtures/mcp_fake.py`, needs
   `python3`) and skills loaded from a directory.
 - `tests/sandbox.rs`: real bubblewrap. The tests skip themselves when `bwrap` does not work.
-- `tests/disk_tools.rs`: disk tools run as real programs.
+- `tests/cli_tools.rs`: command-line tools run as real programs.
 - `tests/startup.rs`: a timing measurement, ignored by default. Run it with `just startup`.
 
 `just acceptance` is the one live check. It builds a scratch repo with a failing test,
@@ -165,7 +198,7 @@ so they show up but do not block.
   SHA-256 digest of its archive, and `vale sync` refuses an archive that has
   changed. To update one, change its URL, run `vale sync --plain-progress` to print
   the new digest, and copy the digest into `.vale.ini`.
-- **No global config.** The hooks and `just prose` run Vale with `--no-global`.
+- **No global config.** The hooks and `just lint-prose` run Vale with `--no-global`.
   A styles directory in your home folder cannot change the result.
 - **Missing styles.** A hook run installs any pinned package that has no directory in
   the styles directory. That happens on a fresh clone and after a pull that adds a

@@ -64,6 +64,8 @@ templates. Features to match:
 Deliberately out of scope for v1: sub-agent swarms, plan mode, permission
 pop-ups beyond a simple approve/deny, IDE integration, a web UI.
 
+After v1, the roadmap includes an [Agent Client Protocol adapter for editors](roadmap-ideas.md#acp-support).
+
 ## Decisions to make early
 
 Status: decisions 1-4 approved by the user (recommendations adopted).
@@ -210,11 +212,10 @@ failed read-only. The live run found that `protect` and the sandbox, as two
 hooks, ran in an unexpected order and blocked every command; they are now one
 hook with a fixed order, with a regression test. The network is not isolated.
 
-Disk tools: `~/.config/buu/tools/*.toml` (or `--tools DIR`) each describe an
-external program that gets the input as JSON on stdin. Tested through the agent
+Each command-line tool definition in `~/.config/buu/tools/*.toml` (or `--tools DIR`)
+describes an external program that gets the input as JSON on stdin. Tested through the agent
 with real executables (success and failure paths) and live with the model, which
-discovered and called a `word_count` tool. This is how "extensions from disk"
-is delivered for a compiled language.
+discovered and called a `word_count` tool.
 
 Sandbox network: `sandbox_offline = true` unshares the network namespace (tested
 with real bwrap: only loopback is visible). Default is open.
@@ -223,8 +224,8 @@ Not built, by limit: loading compiled Rust code at run time (no stable ABI).
 
 ## Decisions recorded at hand-off
 
-- Extensions from disk: disk tools, MCP servers, skills, prompt templates and
-  the compiled-in `Extension` trait are accepted as the design. No dylib or WASM
+- The accepted extension options include command-line tools, MCP servers, skills,
+  prompt templates, and the compiled-in `Extension` trait. No dylib or WASM
   plugin loader.
 - The open acceptance items are for the user to run: the Bedrock run
   (`BUU_MODEL=bedrock/global.anthropic.claude-opus-5-5` plus AWS credentials,
