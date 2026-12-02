@@ -63,7 +63,7 @@ pub struct Cli {
     #[arg(long = "skills", value_name = "DIR")]
     pub skills: Vec<PathBuf>,
 
-    /// Extra directory of disk tools (`*.toml` files; see the README).
+    /// Directory of command-line tool definitions (`*.toml`). Repeat to add more directories.
     #[arg(long = "tools", value_name = "DIR")]
     pub tools: Vec<PathBuf>,
 

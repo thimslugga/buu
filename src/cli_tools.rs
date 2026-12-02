@@ -1,8 +1,6 @@
-//! Tools loaded from disk, with no recompile.
+//! Command-line tools.
 //!
-//! Rust cannot load compiled code at run time in a stable way, so a disk tool
-//! is an external program described by a TOML file in
-//! `~/.config/buu/tools/<name>.toml`:
+//! Each TOML file in `~/.config/buu/tools/` describes an external program.
 //!
 //! ```toml
 //! name = "word_count"
@@ -187,11 +185,11 @@ async fn run(
 }
 
 /// Extension wrapping the loaded tools.
-pub struct DiskToolsExtension(pub Vec<FunctionTool>);
+pub struct CliToolsExtension(pub Vec<FunctionTool>);
 
-impl Extension for DiskToolsExtension {
+impl Extension for CliToolsExtension {
     fn name(&self) -> &str {
-        "disk-tools"
+        "cli-tools"
     }
 
     fn tools(&self) -> Vec<ToolSource> {
@@ -208,7 +206,7 @@ pub fn default_dir() -> Option<PathBuf> {
 pub fn extension_from(dir: &Path) -> (Option<Arc<dyn Extension>>, Vec<String>) {
     let loaded = load_dir(dir);
     let ext = (!loaded.tools.is_empty())
-        .then(|| Arc::new(DiskToolsExtension(loaded.tools)) as Arc<dyn Extension>);
+        .then(|| Arc::new(CliToolsExtension(loaded.tools)) as Arc<dyn Extension>);
     (ext, loaded.warnings)
 }
 

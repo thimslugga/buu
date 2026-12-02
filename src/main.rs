@@ -105,10 +105,10 @@ async fn run(cli: Cli) -> i32 {
     if !sandbox_on && let Some(p) = buu::protect::from_config(&cfg.protect) {
         extensions.push(std::sync::Arc::new(p));
     }
-    let mut tool_dirs: Vec<PathBuf> = buu::disk_tools::default_dir().into_iter().collect();
+    let mut tool_dirs: Vec<PathBuf> = buu::cli_tools::default_dir().into_iter().collect();
     tool_dirs.extend(cli.tools.clone());
     for dir in &tool_dirs {
-        let (ext, warnings) = buu::disk_tools::extension_from(dir);
+        let (ext, warnings) = buu::cli_tools::extension_from(dir);
         for w in warnings {
             eprintln!("buu: warning: {w}");
         }

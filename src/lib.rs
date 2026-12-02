@@ -1,9 +1,9 @@
 //! buu: a pi-style coding agent on the Strands Rust harness.
 
 pub mod cli;
+pub mod cli_tools;
 pub mod commands;
 pub mod config;
-pub mod disk_tools;
 pub mod driver;
 pub mod extension;
 pub mod modes;

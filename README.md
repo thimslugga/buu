@@ -50,7 +50,7 @@ buu "fix the failing test"          # interactive, with a first prompt
 buu -p "summarise this repo" --yolo # print the answer and exit
 buu --json -p "..." --yolo          # one JSON event per line
 buu --rpc                           # JSON lines over stdin/stdout
-buu --tools ./my-tools              # extra disk tools
+buu --tools ./my-tools              # extra command-line tools
 buu --sandbox                       # shell runs in bubblewrap
 buu -c                              # continue the last session
 buu --resume a418a51d               # resume a session by id
@@ -76,7 +76,7 @@ the harness default (Bedrock).
 | `--sandbox`            | Run `shell` commands in bubblewrap                                           |
 | `--mcp <file>`         | JSON file that lists MCP servers                                             |
 | `--skills <dir>`       | Extra skills directory. Repeat the option for more than one                  |
-| `--tools <dir>`        | Extra directory of disk tools. Repeat the option for more than one           |
+| `--tools <dir>`        | Directory of command-line tools. Repeat to add more directories              |
 | `--config <file>`      | Config file. The default is `~/.config/buu/config.toml`                      |
 
 ## Approvals
@@ -145,13 +145,12 @@ A bad input line gets an `error` reply and the server keeps running.
 
 A compiled-in extension is a Rust type with the `buu::Extension` trait (tools
 and SDK plugins). Add it to `DriverOptions::extensions`. To extend buu without
-recompiling, use disk tools (below), MCP servers, skills, or prompt templates.
+recompiling, use [command-line tools](#command-line-tools), MCP servers, skills, or prompt templates.
 
-### Disk tools
+### Command-line tools
 
-Rust cannot load compiled code at run time in a stable way, so a disk tool is an
-external program described by a file. Put `*.toml` files in
-`~/.config/buu/tools/` (or pass `--tools <dir>`):
+A command-line tool is an external program buu can call. Describe each program
+in a TOML file under `~/.config/buu/tools/` or pass its directory with `--tools <dir>`.
 
 ```toml
 name = "word_count"
@@ -169,9 +168,9 @@ type = "string"
 
 The program gets the tool input as JSON on stdin and prints its answer on
 stdout (64 KiB kept). A non-zero exit becomes a tool error that includes stderr.
-Bad files are skipped with a warning. Built-in names cannot be reused. Disk tools need
-approval like `write` and `shell`, and are not covered by the shell sandbox, so
-only install programs you trust.
+buu warns about invalid definitions and reserves the built-in tool names.
+Command-line tools need approval and run outside the shell sandbox.
+Only install programs you trust.
 
 ## Protected paths
 
@@ -203,7 +202,7 @@ sandboxed (`read`, `write` and `edit` use `protect`).
 
 - The UI shows only the first 6 lines of each tool output.
 - The sandbox leaves the network open unless `sandbox_offline = true`.
-- Compiled Rust extensions cannot be loaded from disk (use disk tools or MCP).
+- Compiled Rust extensions cannot be loaded from disk (use command-line tools or MCP).
 
 ## Contributing
 

@@ -1,9 +1,9 @@
-//! Tools loaded from disk run as real programs.
+//! Command-line tools run as real programs.
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
-use buu::{AgentDriver, Approval, DriverOptions, UiEvent, disk_tools};
+use buu::{AgentDriver, Approval, DriverOptions, UiEvent, cli_tools};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};
@@ -14,7 +14,7 @@ fn call(id: &str, name: &str, input: serde_json::Value) -> MockTurn {
 }
 
 #[tokio::test]
-async fn disk_tools_run_as_programs_and_report_failures() {
+async fn cli_tools_run_as_programs_and_report_failures() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("echo_json.sh");
     std::fs::write(&script, "#!/bin/sh\nprintf 'GOT:'; cat\n").unwrap();
@@ -34,8 +34,10 @@ async fn disk_tools_run_as_programs_and_report_failures() {
     )
     .unwrap();
 
-    let (ext, warnings) = disk_tools::extension_from(dir.path());
+    let (ext, warnings) = cli_tools::extension_from(dir.path());
     assert!(warnings.is_empty(), "{warnings:?}");
+    let ext = ext.expect("tools loaded");
+    assert_eq!(ext.name(), "cli-tools");
 
     let model = Arc::new(MockModel::from_turns([
         call("t1", "echo_json", json!({"text": "abc"})),
@@ -45,7 +47,7 @@ async fn disk_tools_run_as_programs_and_report_failures() {
     let mut driver = AgentDriver::new(DriverOptions {
         model_instance: Some(ModelSource::Model(model.clone())),
         approval: Approval::Off,
-        extensions: vec![ext.expect("tools loaded")],
+        extensions: vec![ext],
         ..Default::default()
     })
     .await
