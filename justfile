@@ -1,7 +1,7 @@
 # buu: project tasks. Run `just` to list them.
 # Needs: cargo, cargo-deny, rumdl, ryl, shellcheck, shfmt, typos, prek, git-cliff,
 # hadolint, oxfmt, oxlint, ls-lint, gitleaks (`just secrets` only; the prek hook builds its own copy), vale
-# (`just prose`), and podman (`just container-build` and `just cross` only).
+# (`just lint-prose`), and podman (`just container-build` and `just cross` only).
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
@@ -111,7 +111,7 @@ fmt-check:
 
 # Run every linter.
 [group('lint')]
-lint: lint-rust lint-md lint-sh lint-yaml lint-js lint-names lint-container typos deny prose
+lint: lint-rust lint-md lint-sh lint-yaml lint-js lint-names lint-container lint-typos lint-deny lint-prose
 
 # Clippy with warnings as errors.
 [group('lint')]
@@ -150,12 +150,12 @@ lint-container:
 
 # Check spelling in code and docs.
 [group('lint')]
-typos:
+lint-typos:
     typos
 
 # Check advisories, licenses, bans and sources.
 [group('lint')]
-deny:
+lint-deny:
     cargo deny check
 
 # Install the Vale styles (Google, ai-tells) into .github/styles. Run once, and after editing .vale.ini.
@@ -163,9 +163,9 @@ deny:
 vale-sync:
     vale --no-global sync
 
-# Lint the prose with Vale (run `just vale-sync` once first). Example: just prose --minAlertLevel=suggestion
+# Lint the prose with Vale (run `just vale-sync` once first). Example: just lint-prose --minAlertLevel=suggestion
 [group('lint')]
-prose *args:
+lint-prose *args:
     vale --no-global "$@" .
 
 # Scan the working tree for secrets (needs gitleaks on PATH).
