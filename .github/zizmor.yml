@@ -1,0 +1,7 @@
+# Settings for zizmor, which audits the workflows: zizmor .github/workflows
+rules:
+  unpinned-images:
+    ignore:
+      # The build image comes from the Containerfile at run time. zizmor cannot see
+      # that the `check` job refuses a reference without a digest.
+      - release.yml

@@ -1,24 +1,112 @@
+# Checks for every pull request and for every push to main. The jobs run the same
+# recipes as `just check`, split so that the fast ones fail first.
+#
+# Actions are pinned by commit, and Dependabot updates them. The tool versions in the
+# `lint` job are pinned here by hand: Dependabot does not read them.
 name: ci
 on:
   push:
+    branches: [main]
   pull_request:
+permissions:
+  contents: read
+# A new push to a pull request cancels the run it replaces. Runs on main finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CARGO_TERM_COLOR: always
 jobs:
-  check:
+  # Formatting and every linter that needs no compile: Markdown, YAML, shell, JSON,
+  # file names, the Containerfile, spelling and prose.
+  lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RUMDL_VERSION: 0.3.10
+      RYL_VERSION: 0.30.0
+      OXLINT_VERSION: 1.96.0
+      LS_LINT_VERSION: 2.3.2
+      HADOLINT_VERSION: 2.15.1
+      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+      VALE_VERSION: 3.29.0
+      VALE_SHA256: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets -- -D warnings
-      # Tests use a scripted model: no credentials needed.
-      - run: cargo test --all-targets
+          persist-credentials: false
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a  # v2.90.12
+        with:
+          tool: just@1.58.0,typos@1.53.0,shfmt@3.14.1,shellcheck@0.11.0,oxfmt@0.81.0
+      - name: Install the other linters
+        run: |
+          pipx install "rumdl==${RUMDL_VERSION}"
+          pipx install "ryl==${RYL_VERSION}"
+          npm install --global --no-fund --no-audit \
+            "oxlint@${OXLINT_VERSION}" "@ls-lint/ls-lint@${LS_LINT_VERSION}"
+          bin="${HOME}/.local/bin"
+          mkdir -p "${bin}"
+          curl --fail --silent --show-error --location --output "${bin}/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  ${bin}/hadolint" | sha256sum --check
+          chmod +x "${bin}/hadolint"
+          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/vale.tar.gz" \
+            "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          echo "${VALE_SHA256}  ${RUNNER_TEMP}/vale.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "${RUNNER_TEMP}/vale.tar.gz" --directory "${bin}" vale
+      - name: Check formatting
+        run: just fmt-check
+      - name: Lint
+        run: just lint-md lint-sh lint-yaml lint-js lint-names lint-container lint-typos
+      - name: Lint the prose
+        run: |
+          just vale-sync
+          just lint-prose
+
+  # Clippy and the tests. The tests use a scripted model: no credentials needed.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca  # stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          # Pull requests read the cache that main wrote, and do not write their own.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --all-targets
+
+  # The crate must compile on the `rust-version` in Cargo.toml. RUSTUP_TOOLCHAIN
+  # overrides rust-toolchain.toml, which asks for stable.
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read rust-version from Cargo.toml
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "${msrv}"
+          rustup toolchain install "${msrv}" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=${msrv}" >> "${GITHUB_ENV}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo check --locked --all-targets
+
+  # Advisories, licenses, bans and sources. audit.yml repeats the advisory check weekly.
   deny:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa  # v2.1.5

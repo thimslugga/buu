@@ -1,0 +1,35 @@
+# Build the container image when a file that the build reads changes, so that a
+# Dependabot bump of the base image or of a crate is proven to build. The image is
+# not pushed anywhere.
+name: container
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - Containerfile
+      - .dockerignore
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/container.yml
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: podman build --tag buu --file Containerfile .
+      - name: Smoke test
+        run: |
+          podman run --rm buu --version
+          test "$(podman run --rm --entrypoint id buu -u)" = 1000
+          podman run --rm --entrypoint git buu --version

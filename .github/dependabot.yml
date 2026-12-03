@@ -6,7 +6,8 @@
 # git-cliff leaves `build` and `ci` commits out of the changelog.
 #
 # Not covered, because Dependabot cannot read them: the packages pinned in
-# .vale.ini and the hook revisions in prek.toml. Update those by hand.
+# .vale.ini, the hook revisions in prek.toml, and the linter versions in the `lint`
+# job of .github/workflows/ci.yml. Update those by hand.
 # `rust-toolchain.toml` follows the floating `stable` channel. It has no pinned
 # version for Dependabot's `rust-toolchain` ecosystem to update.
 
@@ -79,8 +80,8 @@ updates:
         patterns:
           - '*'
 
-  # Base images in the Containerfile. Both are pinned by tag and digest, and
-  # Dependabot updates the two together.
+  # Base image in the Containerfile. Both stages pin it by tag and digest, and
+  # Dependabot updates the two together. release.yml reads the same digest.
   - package-ecosystem: docker
     directory: /
     schedule:
