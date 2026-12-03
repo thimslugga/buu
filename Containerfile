@@ -11,37 +11,45 @@
 # run time and are never baked into the image. `buu --sandbox` needs bubblewrap and
 # user namespaces, which a container usually lacks, so it is not set up here.
 #
-# Both base images are pinned by digest. Dependabot updates the tag and the digest
-# together (see .github/dependabot.yml).
+# Both stages use Amazon Linux 2023, pinned by digest. Dependabot updates the tag and
+# the digest together (see .github/dependabot.yml). The image has three RUN steps:
+# the toolchain, the compile, and the runtime packages.
 
-# Build stage: the Rust toolchain. Keep the version at or above `rust-version` in
-# Cargo.toml.
-FROM docker.io/library/rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS build
+# Build stage: the Rust toolchain from rustup. Keep RUST_VERSION at or above
+# `rust-version` in Cargo.toml.
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:47a249649c57ca32b2d4bd5f46149383d5852610eb2c6230e33ce9c3ab8c8459 AS build
+ARG RUST_VERSION=1.99.1
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH=/opt/cargo/bin:${PATH}
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN dnf install --assumeyes --setopt=install_weak_deps=False gcc gcc-c++ make cmake \
+    && dnf clean all \
+    && curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}"
+
 WORKDIR /src
-
-# Compile the dependencies first, against an empty crate, so that a change to the
-# source does not rebuild them.
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src \
-    && echo 'fn main() {}' > src/main.rs \
-    && touch src/lib.rs \
-    && cargo build --release --locked
-
-# Compile buu. Touch the sources so cargo sees them as newer than the empty crate.
 COPY src ./src
-RUN touch src/main.rs src/lib.rs \
-    && cargo build --release --locked
 
-# Runtime stage: Debian, the same release as the build stage, so the glibc matches.
-FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# Compile in one step. The cache mounts keep the downloaded crates and the build
+# output between builds, so a source change recompiles only what it touches. The
+# target directory is a cache, so the binary is copied out before the step ends.
+RUN --mount=type=cache,target=/opt/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked \
+    && install -D target/release/buu /out/buu
 
-# hadolint ignore=DL3008
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends bash ca-certificates git \
-    && rm -rf /var/lib/apt/lists/* \
+# Runtime stage: the same Amazon Linux release, so the glibc matches. bash and the CA
+# certificates ship in the base image. git-core is enough for the `shell` tool.
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:47a249649c57ca32b2d4bd5f46149383d5852610eb2c6230e33ce9c3ab8c8459
+
+RUN dnf install --assumeyes --setopt=install_weak_deps=False bash ca-certificates git-core shadow-utils \
+    && dnf clean all \
     && useradd --create-home --uid 1000 --shell /bin/bash buu
 
-COPY --from=build /src/target/release/buu /usr/local/bin/buu
+COPY --from=build /out/buu /usr/local/bin/buu
 
 LABEL org.opencontainers.image.title="buu" \
       org.opencontainers.image.description="A small terminal coding agent on the Strands Rust harness" \
