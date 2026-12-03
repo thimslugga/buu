@@ -64,7 +64,7 @@ templates. Features to match:
 Deliberately out of scope for v1: sub-agent swarms (the harness's single `subagent` tool is on), plan mode, permission
 pop-ups beyond a simple approve/deny, IDE integration, a web UI.
 
-After v1, the roadmap includes an [Agent Client Protocol adapter for editors](roadmap-ideas.md#acp-support).
+After v1, the roadmap includes an [Agent Client Protocol adapter for editors](references/roadmap-ideas.md#acp-support).
 
 ## Decisions to make early
 
@@ -169,7 +169,7 @@ Phases 0 through 6 are built. The checks that are still open:
 - Run a real coding task in the interactive UI on a real terminal, with a live model.
   The sidebar numbers (context, speed, cache hits) have unit tests only.
 
-After those, the [roadmap ideas](roadmap-ideas.md) that remain wait for a need: request
+After those, the [roadmap ideas](references/roadmap-ideas.md) that remain wait for a need: request
 identifiers in RPC, and the ACP adapter.
 
 ## Status

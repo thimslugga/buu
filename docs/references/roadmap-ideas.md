@@ -1,7 +1,7 @@
 # Proposed improvements for buu
 
 The plan marks phases 0 through 6 complete. A Bedrock acceptance run and a check
-with a live model on a real terminal are still open. [Plan status](PLAN.md#status)
+with a live model on a real terminal are still open. [Plan status](../PLAN.md#status)
 
 The first ideas on this list are built:
 
@@ -22,7 +22,7 @@ them, and the ACP adapter after v1.
 
 RPC already identifies tool calls and approval requests. A client that queues
 two prompts has to infer which one started. Cancellation can drop a queued
-prompt before it runs. [RPC protocol](../src/modes.rs) and [queue](../src/service.rs).
+prompt before it runs. [RPC protocol](../../src/modes.rs) and [queue](../../src/service.rs).
 
 **Medium effort, when a client needs it.** Accept an optional `request_id` and
 echo it when reporting whether a prompt started or entered the queue. Use the
@@ -54,4 +54,4 @@ the same session to check that it remains usable.
 
 Defer a provider catalog, language bindings, and workflow automation until a concrete
 use case justifies maintaining them. buu already uses Strands for providers
-and exposes stdio RPC to other programs. [Project scope](PLAN.md#what-like-pi-means-here)
+and exposes stdio RPC to other programs. [Project scope](../PLAN.md#what-like-pi-means-here)
