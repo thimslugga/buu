@@ -75,12 +75,59 @@ async fn agent_creates_then_edits_a_file() {
             .any(|e| matches!(e, UiEvent::Text { text } if text.contains("done")))
     );
     assert!(matches!(events.last(), Some(UiEvent::Done { .. })));
+    // Each change comes with a unified diff against the file as it was before.
+    let diffs: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::ToolEnd { diff, .. } => diff.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        diffs,
+        [
+            "@@ -0,0 +1 @@\n+hello world\n",
+            "@@ -1 +1 @@\n-hello world\n+hello buu\n"
+        ]
+    );
     assert!(
         events
             .iter()
             .any(|e| matches!(e, UiEvent::ToolEnd { output, .. } if !output.is_empty())),
         "tool output missing: {events:?}"
     );
+    driver.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_long_failed_command_keeps_the_error_at_its_end() {
+    // 3,000 lines, far more than the 4,000 characters kept for display, then the error.
+    let command = "seq 1 3000; echo 'error: linking failed' >&2; exit 3";
+    let model = Arc::new(MockModel::from_turns([
+        tool_turn("t1", "shell", json!({"command": command})),
+        MockTurn::text("done"),
+    ]));
+    let mut driver = AgentDriver::new(opts(&model)).await.unwrap();
+    let events = collect(&mut driver, "build").await;
+    let (ok, output) = events
+        .iter()
+        .find_map(|e| match e {
+            UiEvent::ToolEnd { ok, output, .. } => Some((*ok, output.as_str())),
+            _ => None,
+        })
+        .expect("no tool result");
+    assert!(!ok, "{output}");
+    assert!(
+        output.contains("error: linking failed"),
+        "the error was cut off:\n{output}"
+    );
+    assert!(output.starts_with("1\n2\n"), "{output}");
+    assert!(
+        output.ends_with("3000\nerror: linking failed\nexit code 3"),
+        "{output}"
+    );
+    assert!(output.contains("lines omitted"), "{output}");
+    assert!(output.chars().count() < 4100, "{}", output.chars().count());
     driver.shutdown().await.unwrap();
 }
 
@@ -470,28 +517,195 @@ fn dir_text(dir: &std::path::Path) -> String {
     out
 }
 
+/// The script of a conversation with four prompts: two plain ones, one that runs
+/// a tool, and a correction. The 10 messages it makes are cut after the fourth.
+fn four_turns() -> Vec<MockTurn> {
+    vec![
+        MockTurn::text("first answer"),
+        MockTurn::text("second answer"),
+        tool_turn("t9", "shell", json!({"command": "echo RESULT-MARK"})),
+        MockTurn::text("the tests ran"),
+        MockTurn::text("tabs it is"),
+    ]
+}
+
+async fn run_four_turns(driver: &mut AgentDriver) {
+    for prompt in [
+        "alpha question",
+        "beta question",
+        "run the tests",
+        "CORRECTION: indent with tabs",
+    ] {
+        collect(driver, prompt).await;
+    }
+}
+
+/// Checks a request sent after a compaction: the summary, then the recent turns
+/// word for word, with the tool result right after the call it answers.
+fn assert_compacted(request: &strands::ModelRequest) {
+    let text = format!("{request:?}");
+    assert!(text.contains("SUMMARY-TEXT-XYZ"), "summary missing: {text}");
+    assert!(
+        text.contains("CORRECTION: indent with tabs"),
+        "latest correction lost: {text}"
+    );
+    assert!(
+        text.contains("RESULT-MARK"),
+        "recent tool result lost: {text}"
+    );
+    assert!(
+        !text.contains("alpha question") && !text.contains("second answer"),
+        "old turns kept: {text}"
+    );
+    let call = request
+        .messages
+        .iter()
+        .position(|m| {
+            m.content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::ToolUse(u) if u.tool_use_id == "t9"))
+        })
+        .expect("the tool call is gone");
+    assert!(
+        request.messages[call + 1]
+            .content
+            .iter()
+            .any(|b| matches!(b, ContentBlock::ToolResult(r) if r.tool_use_id == "t9")),
+        "the result does not follow its call"
+    );
+    // The summary opens the first kept prompt: no two user messages in a row.
+    let first = &request.messages[0];
+    assert!(
+        format!("{:?}", first.content[0]).contains("SUMMARY-TEXT-XYZ"),
+        "{first:?}"
+    );
+    assert!(format!("{first:?}").contains("run the tests"), "{first:?}");
+    for pair in request.messages.windows(2) {
+        assert_ne!(
+            pair[0].role, pair[1].role,
+            "two {:?} messages in a row",
+            pair[0].role
+        );
+    }
+}
+
 #[tokio::test]
-async fn compact_replaces_history_with_the_summary() {
+async fn compact_summarizes_old_turns_and_keeps_recent_ones() {
+    let root = tempfile::tempdir().unwrap();
+    let mk = |model: &Arc<MockModel>| DriverOptions {
+        sessions: true,
+        session_id: Some("cccc0001".into()),
+        session_dir: Some(root.path().to_path_buf()),
+        ..opts(model)
+    };
+    let mut turns = four_turns();
+    turns.push(MockTurn::text("SUMMARY-TEXT-XYZ")); // the summary call
+    turns.push(MockTurn::text("after compact"));
+    let model = Arc::new(MockModel::from_turns(turns));
+    let mut driver = AgentDriver::new(mk(&model)).await.unwrap();
+    run_four_turns(&mut driver).await;
+
+    let report = driver.compact().await.unwrap();
+    assert_eq!(
+        report,
+        "compacted 4 messages into a summary and kept the last 6"
+    );
+
+    // The summary call saw the old turns and not the recent ones.
+    let asked = format!("{:?}", model.requests().last().unwrap());
+    assert!(
+        asked.contains("alpha question") && asked.contains("second answer"),
+        "{asked}"
+    );
+    assert!(
+        !asked.contains("CORRECTION") && !asked.contains("RESULT-MARK"),
+        "{asked}"
+    );
+
+    collect(&mut driver, "gamma question").await;
+    assert_compacted(model.requests().last().unwrap());
+    driver.shutdown().await.unwrap();
+
+    // The compacted history is what the session saved.
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("resumed")]));
+    let mut driver = AgentDriver::new(mk(&model)).await.unwrap();
+    collect(&mut driver, "delta question").await;
+    let request = model.requests().last().unwrap().clone();
+    assert_compacted(&request);
+    assert!(format!("{request:?}").contains("gamma question"));
+    driver.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_bad_summary_leaves_the_history_as_it_was() {
+    use strands::StopReason;
+    let bad_summaries = [
+        (
+            MockTurn::error(|| strands::Error::other("provider down")),
+            "the summary failed",
+        ),
+        (
+            MockTurn::text("a summary that stops in the mid")
+                .with_stop_reason(StopReason::MaxTokens),
+            "the summary was cut off",
+        ),
+        (MockTurn::text("  "), "wrote no summary"),
+    ];
+    for (bad, why) in bad_summaries {
+        let mut turns = four_turns();
+        turns.push(bad);
+        turns.push(MockTurn::text("still here"));
+        let model = Arc::new(MockModel::from_turns(turns));
+        let mut driver = AgentDriver::new(opts(&model)).await.unwrap();
+        run_four_turns(&mut driver).await;
+
+        let err = driver.compact().await.unwrap_err().to_string();
+        assert!(err.contains(why), "{err}");
+        assert!(err.contains("the history is unchanged"), "{err}");
+
+        collect(&mut driver, "gamma question").await;
+        let last = format!("{:?}", model.requests().last().unwrap());
+        for kept in [
+            "alpha question",
+            "second answer",
+            "RESULT-MARK",
+            "CORRECTION",
+        ] {
+            assert!(last.contains(kept), "{why}: lost {kept:?}");
+        }
+        assert!(
+            !last.contains("stops in the mid"),
+            "{why}: the bad summary was used"
+        );
+        driver.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn compact_keeps_the_latest_turn_of_a_two_turn_conversation() {
     let model = Arc::new(MockModel::from_turns([
         MockTurn::text("first answer"),
         MockTurn::text("second answer"),
-        MockTurn::text("SUMMARY-TEXT-XYZ"), // the summarize call
+        MockTurn::text("SUMMARY-TEXT-XYZ"),
         MockTurn::text("after compact"),
     ]));
     let mut driver = AgentDriver::new(opts(&model)).await.unwrap();
     collect(&mut driver, "alpha question").await;
     collect(&mut driver, "beta question").await;
-
     let report = driver.compact().await.unwrap();
-    assert!(report.contains("compacted"), "{report}");
-
+    assert_eq!(
+        report,
+        "compacted 2 messages into a summary and kept the last 2"
+    );
     collect(&mut driver, "gamma question").await;
     let last = format!("{:?}", model.requests().last().unwrap());
-    assert!(last.contains("SUMMARY-TEXT-XYZ"), "summary missing: {last}");
-    assert!(last.contains("gamma question"));
     assert!(
-        !last.contains("first answer") && !last.contains("alpha question"),
-        "old history kept"
+        last.contains("SUMMARY-TEXT-XYZ") && last.contains("beta question"),
+        "{last}"
+    );
+    assert!(
+        last.contains("second answer") && !last.contains("alpha question"),
+        "{last}"
     );
     driver.shutdown().await.unwrap();
 }

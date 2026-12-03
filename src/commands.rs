@@ -18,6 +18,10 @@ pub enum Action {
     Resume(String),
     ListSessions,
     Help,
+    /// Set the colour theme, or list the themes when no name is given.
+    Theme(Option<String>),
+    /// Show or hide the sidebar.
+    Sidebar,
     /// Show a message and do nothing else.
     Message(String),
 }
@@ -29,10 +33,13 @@ pub const HELP: &str = "\
 /fork                   branch this session and continue on the copy
 /resume <id>            switch to a saved session
 /sessions               list saved sessions
-/compact                summarize the conversation to free context
+/compact                summarize the older turns to free context, keep the recent ones
+/theme [name]           set the colour theme, or list the themes
+/sidebar                show or hide the sidebar
 /quit                   exit
 /<name> [args]          run a prompt template from the prompts directory
-Esc or Ctrl-C cancels a run and clears queued messages.";
+Esc or Ctrl-C cancels a run and clears queued messages.
+Ctrl-O expands or collapses tool calls. PageUp and PageDown scroll, Ctrl-End jumps to the end.";
 
 /// Parses one input line. `prompts` is the template directory, if any.
 pub fn parse(line: &str, prompts: Option<&Path>) -> Action {
@@ -49,9 +56,10 @@ pub fn parse(line: &str, prompts: Option<&Path>) -> Action {
         "fork" => Action::Fork,
         "help" | "?" => Action::Help,
         "sessions" => Action::ListSessions,
-        "compact" => {
-            Action::Message("context is managed automatically; /compact is not needed".into())
-        }
+        "sidebar" => Action::Sidebar,
+        "theme" if args.is_empty() => Action::Theme(None),
+        "theme" => Action::Theme(Some(args.to_owned())),
+        "compact" => Action::Compact,
         "model" if args.is_empty() => Action::Message("usage: /model <provider/name>".into()),
         "model" => Action::SwitchModel(args.to_owned()),
         "resume" if args.is_empty() => Action::Message("usage: /resume <id>".into()),
@@ -100,6 +108,7 @@ mod tests {
     #[test]
     fn builtin_commands() {
         assert_eq!(parse("/quit", None), Action::Quit);
+        assert_eq!(parse("/compact", None), Action::Compact);
         assert_eq!(parse("/model a/b", None), Action::SwitchModel("a/b".into()));
         assert_eq!(
             parse("/resume abcd1234", None),

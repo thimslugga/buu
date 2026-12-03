@@ -47,6 +47,7 @@ Run `just` to list every recipe. The ones you use most:
 | `just hooks-install`       | Install the git hooks                                                       |
 | `just acceptance`          | Live check against a real provider. It makes real API calls and needs a key |
 | `just startup`             | Time an agent build and one scripted run (release build)                    |
+| `just bench-tui`           | Time the first frame and the first keystroke of the UI (release build)      |
 | `just secrets`             | Scan the working tree for secrets. `secrets-history` scans the history      |
 | `just changelog`           | Write `CHANGELOG.md`                                                        |
 
@@ -60,7 +61,7 @@ scripts/        acceptance.sh (live check), install.sh (installer) and vale-hook
 Containerfile   the container image, with .dockerignore as its build context
 docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
                 diagrams/ and notes.md (scratch notes)
-.github/        CI workflow, Dependabot config, CODEOWNERS, and the Vale styles directory
+.github/        Workflows, Dependabot config, CODEOWNERS, and the Vale styles directory
 ```
 
 | Module in `src/` | Role                                                                                 |
@@ -71,8 +72,10 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 | `driver.rs`      | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
 | `service.rs`     | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
 | `modes.rs`       | Print, JSON and RPC front ends, and the exit codes                                   |
-| `tui.rs`         | The interactive terminal UI                                                          |
+| `tui.rs`         | The interactive terminal UI: state, keys, layout and the event loop                  |
+| `tui/`           | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme` and `text`        |
 | `commands.rs`    | Slash commands and prompt templates                                                  |
+| `instructions.rs`| `AGENTS.md` files from the directories above the working directory                   |
 | `sessions.rs`    | Listing saved sessions and their forks                                               |
 | `protect.rs`     | The path-protection plugin                                                           |
 | `sandbox.rs`     | Wraps `shell` commands in bubblewrap                                                 |
@@ -122,9 +125,18 @@ run offline and work without an API key.
   print and JSON modes.
 - `tests/mcp_skills.rs`: a real stdio MCP server (`tests/fixtures/mcp_fake.py`, needs
   `python3`) and skills loaded from a directory.
+- `tests/agents.rs`: helper agents, Monty programs and Cedar policies. A helper runs
+  alongside its parent. The test model gives each its own script.
+- `tests/instructions.rs`: parent `AGENTS.md` files in a nested crate. It holds one test,
+  because the test changes the working directory of its process.
 - `tests/sandbox.rs`: real bubblewrap. The tests skip themselves when `bwrap` does not work.
 - `tests/cli_tools.rs`: command-line tools run as real programs.
 - `tests/startup.rs`: a timing measurement, ignored by default. Run it with `just startup`.
+- `scripts/bench_tui.py`: starts the release binary in a pseudo-terminal and reports
+  the median and the p95 of the time to the first frame and of the time from a
+  keystroke to its drawing. It doesn't send a prompt or call a model. Run it
+  with `just bench-tui`, and add `--runs N` or `--json` after the recipe name.
+  It needs `python3`. `docs/PLAN.md` holds the baseline.
 
 `just acceptance` is the one live check. It builds a scratch repo with a failing test,
 asks buu to fix it, then resumes the session. It needs `ANTHROPIC_API_KEY` (or AWS
@@ -236,15 +248,15 @@ licenses.
 
 The `Containerfile` builds a small runtime image: the `buu` binary, `bash`, `git` and
 the CA certificates, running as user `1000:1000` in `/work`. `just container-build`
-builds it with podman. The build has two stages. The first compiles on the official
-Rust image, whose version must be at least the `rust-version` in `Cargo.toml`. The
-second copies the binary onto Debian slim, the same release. The glibc versions then
-match.
+builds it with podman. The build has two stages on Amazon Linux 2023. The first
+installs Rust with rustup, whose `RUST_VERSION` must be at least the `rust-version` in
+`Cargo.toml`, and compiles with cache mounts. The second copies the binary onto the
+same base image. The glibc versions then match. The image has three `RUN` steps.
 `.dockerignore` limits the build context to `Cargo.toml`, `Cargo.lock` and `src/`.
 
-Both base images are pinned by tag and digest, and Dependabot updates the two
-together. To bump one by hand, read the new digest with
-`skopeo inspect --format '{{.Digest}}' docker://IMAGE:TAG`. API keys come from the
+Both stages pin the base image by tag and digest, and Dependabot updates the two
+together. Dependabot does not track `RUST_VERSION`. To bump a digest by hand, read the new
+digest with `skopeo inspect --format '{{.Digest}}' docker://IMAGE:TAG`. API keys come from the
 environment at run time. `buu --sandbox` does not work in the image, because
 bubblewrap needs user namespaces.
 
@@ -276,22 +288,28 @@ under Added, `fix` under Fixed, `perf` under Performance, `refactor` under Chang
 `docs` under Documentation and `revert` under Reverted. `test`, `chore`, `ci`,
 `build` and `style` commits are left out. `just changelog-preview` shows what is not
 released yet, and `just next-version` shows the version the commits imply.
-`just release` builds with thin LTO and strips the binary.
+`just build` and `just build-release` build with thin LTO and strip the binary. `just build-dev` makes a debug build.
 
 ### Publish a release
 
 1. Set `version` in `Cargo.toml`, run `just changelog`, and commit both.
 2. Tag the commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-3. `.github/workflows/release.yml` checks that the tag matches `Cargo.toml`, then builds
-   `buu-linux-amd64`, `buu-linux-arm64` and `buu-macos-arm64`. It adds a `SHA256SUMS`
-   file and opens a draft release.
+3. `.github/workflows/release.yml` checks that the tag matches `Cargo.toml` and runs the
+   tests. Then it builds `buu-linux-amd64`, `buu-linux-arm64` and `buu-macos-arm64`, and
+   writes a `SHA256SUMS` file. It attests the build provenance of each binary. Last, it
+   opens a draft release with notes from git-cliff.
 4. Review the draft and publish it. `scripts/install.sh` reads only published releases.
+
+A rerun of the workflow replaces the assets of the draft. It fails on a published
+release. Verify a downloaded binary with
+`gh attestation verify buu-linux-amd64 --repo thimslugga/buu`.
 
 The Linux binaries build inside an Amazon Linux 2023 container. An amd64 runner and an
 arm64 runner each build one natively. The binaries need glibc 2.34. That covers Amazon
 Linux 2023, RHEL 9, and every newer Fedora, Debian, or Ubuntu release. The release fails if
-a binary needs a newer glibc. The container image is pinned by digest in `release.yml`.
-Update it by hand. The macOS binary builds on an Apple silicon runner.
+a binary needs a newer glibc. The workflow reads the container image and its digest from
+the runtime stage of the `Containerfile`, which Dependabot updates. The macOS binary
+builds on an Apple silicon runner.
 
 `Cross.toml` and `just cross <target>` stay for building with
 [`cross`](https://github.com/cross-rs/cross) in Ubuntu 20.04 containers. Those binaries
@@ -300,10 +318,28 @@ matrix, off for now.
 
 ## CI
 
-`.github/workflows/ci.yml` runs `cargo fmt --check`, `cargo clippy -D warnings`,
-`cargo test --all-targets` and `cargo-deny`. It does not run the Markdown, YAML,
-shell, spelling or prose checks, so `just check` is stricter than CI. Pushing a `v*` tag
-runs `release.yml`.
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`. A new
+push to a pull request cancels the run it replaces. Its jobs cover `just check`:
+
+| Job    | What it runs                                                                |
+| ------ | --------------------------------------------------------------------------- |
+| `lint` | `just fmt-check`, every non-Rust linter, and `just lint-prose`              |
+| `test` | `cargo clippy -D warnings` and `cargo test --all-targets`, with `--locked`  |
+| `msrv` | `cargo check` on the `rust-version` in `Cargo.toml`                         |
+| `deny` | `cargo-deny`                                                                |
+
+The other workflows:
+
+- `container.yml` builds the image with podman and runs it. It starts only when the
+  `Containerfile`, `.dockerignore`, `Cargo.toml` or `Cargo.lock` changes.
+- `audit.yml` checks the advisory database every Monday.
+- `release.yml` runs when a `v*` tag is pushed.
+
+The workflows pin each action by commit, and Dependabot updates the pins. The `lint`
+job pins its tool versions in `env` and in the `install-action` step. Update those by
+hand, and keep them the same as the versions on your machine. Audit the workflows with
+`actionlint` and `zizmor .github/workflows` after you edit one. `.github/zizmor.yml`
+holds the zizmor settings.
 
 ## Code owners
 

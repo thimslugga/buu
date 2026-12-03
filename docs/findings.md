@@ -22,6 +22,59 @@ environment).
 | Model strings              | `"provider/name"` or a bare Bedrock id. The default is Bedrock Opus 5.5. The `effort` option controls reasoning.                                           |
 | Extension points           | `plugins(..)` (SDK `Plugin` trait), `tools(..)`, `sandbox`, `storage`, `conversation_manager`, `retry_strategy`, `tool_executor`.                          |
 
+## Subagents, Monty and Cedar
+
+Checked with a scripted model and a plugin that logs every hook.
+
+- The harness always runs `subagent` as a background task. The call's result in the
+  stream is `Background task dispatched`, the stream never shows the call's end, and the
+  helper's answer reaches the parent later as an injected turn. `agent.stream` keeps
+  going until that turn is done.
+- A helper has its own stream. The parent's stream shows none of the helper's events.
+- A helper inherits the parent's plugins, interventions, tools and sandbox. The parent's
+  hooks run in the helper too. It doesn't inherit the system prompt or the session.
+- A plugin's `init_agent` runs again for each helper, on the same plugin instance. The
+  main agent and a helper both report the agent id `agent`.
+- The `AfterToolCall` hook of a background call runs when the work is really done, with
+  the real result.
+- The inner calls of `programmatic_tool_caller` appear in no stream. They run the hooks
+  and the interventions, and their ids are `<id of the outer call>:call:<n>`.
+- An approval asked through a callback works inside a Monty program. A refused call
+  raises `RuntimeError` in the program.
+- Without a `monty` worker binary the interpreter runs in-process.
+- `CedarAuthorization` denies each call unless a policy permits it. The request is
+  `Action::"<tool>"` on `Resource::"agent"` with the tool input in `context.input`.
+- Background tasks are on for every tool by default: the model can choose to run `shell`
+  in the background too. buu leaves that as it is.
+
+`ActivityPlugin` in `src/driver.rs` builds on these. It reports every call's end, and the
+start of each nested call, from hooks.
+
+## Parent instructions
+
+- The `environment` plugin reads only the `AGENTS.md` of the working directory. It lists
+  other `AGENTS.md` files up to two levels below as links, and it never looks above.
+- It injects the file into the user turn, not into the system prompt. buu puts the files
+  from the repository root down to the parent directory into the system prompt, which
+  comes first in the request.
+
+## Compaction
+
+Checked for the `/compact` command, in the `strands` 0.1.0 source.
+
+- `SummarizingConversationManager` cannot do an explicit compaction that keeps the
+  recent turns. It summarizes a share of the oldest messages, at most 80%, and the
+  functions that pick its split point are private to the crate.
+- `Model::summarize` accepts a reply that stopped at the output limit, and its result leaves
+  out the stop reason. A caller cannot tell a truncated summary from a whole one.
+- `Model::stream_aggregated` is public. It ends with the stop reason, and it returns
+  `Error::MaxTokens` for a reply that was cut off. `AgentDriver::compact` calls it directly.
+- The summary request needs the agent's tool specifications. The older messages hold tool
+  calls, and providers reject those in a request without tools.
+- A `ContentBlock::Summary` in the history reaches the model as text.
+- A history replaced through `Agent::messages_mut` is saved with the session on the next
+  turn. A test resumes a compacted session and finds the compacted history.
+
 ## Still open
 
 - Session branching and tree navigation: no API seen yet. Treat as stretch.

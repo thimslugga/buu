@@ -2,16 +2,28 @@
 //!
 //! `App` holds all state and is driven by `UiEvent`s and key events, so it can
 //! be tested without a terminal. `run` wires it to crossterm and a `Service`.
+//!
+//! The submodules do the drawing: `transcript` (messages, tool calls, diffs),
+//! `markdown`, `highlight`, `sidebar`, `theme` and `text` (wrapping).
 
-use std::path::PathBuf;
+pub mod highlight;
+pub mod markdown;
+pub mod sidebar;
+pub mod text;
+pub mod theme;
+pub mod transcript;
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block as UiBlock, Borders, Paragraph};
+use ratatui::widgets::{Block as UiBlock, Clear, Paragraph};
 use tokio::sync::mpsc;
 use unicode_width::UnicodeWidthChar;
 
@@ -19,6 +31,9 @@ use crate::commands::{self, Action};
 use crate::driver::{ApprovalRequest, UiEvent};
 use crate::service::{Command, Service};
 use crate::sessions;
+
+pub use text::wrap;
+pub use theme::Theme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolState {
@@ -35,8 +50,19 @@ pub enum Item {
         id: String,
         name: String,
         summary: String,
+        /// The file the call works on, when its input names one.
+        path: Option<String>,
         state: ToolState,
         output: String,
+        /// Unified diff of the change a `write` or `edit` made.
+        diff: Option<String>,
+        started: Instant,
+        /// How long the call took, once it has ended.
+        elapsed: Option<Duration>,
+        /// Calls made inside this one, each an `Item::Tool`: the calls of the helper
+        /// agent that a `subagent` call started, or of the program that a
+        /// `programmatic_tool_caller` call ran.
+        children: Vec<Item>,
     },
     Notice(String),
     Error(String),
@@ -50,6 +76,43 @@ pub enum KeyOutcome {
     Cancel,
     Quit,
     Approve(bool),
+}
+
+/// Token counts of the session, for the sidebar.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stats {
+    /// Finished runs.
+    pub turns: usize,
+    /// Tokens in the context after the last model call.
+    pub context: u64,
+    /// The model's context window, when known.
+    pub window: Option<u64>,
+    /// Output speed of the recent model calls, in tokens a second.
+    pub speeds: Vec<f64>,
+    /// Totals over the session.
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+/// Model calls whose speed the sidebar keeps.
+const SPEED_HISTORY: usize = 64;
+
+/// Rendered rows of the conversation. Rendering highlights code, so the rows of a
+/// block are kept until one of its items changes.
+#[derive(Default)]
+struct RowCache {
+    /// Width, theme and expansion the rows were made for.
+    key: Option<(usize, &'static str, bool)>,
+    blocks: Vec<CachedBlock>,
+}
+
+/// The rows of one block: a message, or a run of tool calls. It ends before `items[end]`.
+struct CachedBlock {
+    end: usize,
+    tools: bool,
+    rows: Vec<Line<'static>>,
 }
 
 pub struct App {
@@ -68,6 +131,27 @@ pub struct App {
     /// Prompt of the approval being asked, if any.
     pub approval: Option<String>,
     pub quit: bool,
+    pub theme: Theme,
+    pub show_sidebar: bool,
+    /// Show whole diffs and tool output.
+    pub expanded: bool,
+    /// Animation frame counter. The event loop advances it while a run is active.
+    pub frame: usize,
+    pub stats: Stats,
+    /// Names of the MCP servers and the skills, for the sidebar.
+    pub mcp: Vec<String>,
+    pub skills: Vec<String>,
+    /// Name of the working directory, and its git branch.
+    pub project: String,
+    pub branch: Option<String>,
+    /// When the oldest unfinished prompt was sent.
+    run_started: Option<Instant>,
+    cache: RefCell<RowCache>,
+    /// Lowest index of an item that changed since the rows were last made.
+    dirty_from: Cell<usize>,
+    /// Scroll limit and page size of the last draw, for the scroll keys.
+    max_scroll: Cell<usize>,
+    page: Cell<usize>,
 }
 
 impl App {
@@ -84,6 +168,20 @@ impl App {
             session,
             approval: None,
             quit: false,
+            theme: Theme::default(),
+            show_sidebar: true,
+            expanded: false,
+            frame: 0,
+            stats: Stats::default(),
+            mcp: Vec::new(),
+            skills: Vec::new(),
+            project: String::new(),
+            branch: None,
+            run_started: None,
+            cache: RefCell::new(RowCache::default()),
+            dirty_from: Cell::new(0),
+            max_scroll: Cell::new(usize::MAX),
+            page: Cell::new(10),
         }
     }
 
@@ -91,70 +189,206 @@ impl App {
         self.inflight > 0
     }
 
+    /// Marks `items[idx]` as changed, so that its rows are made again.
+    fn touch(&self, idx: usize) {
+        self.dirty_from.set(self.dirty_from.get().min(idx));
+    }
+
+    fn push_item(&mut self, item: Item) {
+        self.items.push(item);
+        self.touch(self.items.len() - 1);
+    }
+
     /// Records a prompt the user sent.
     pub fn push_user(&mut self, text: String) {
-        self.items.push(Item::User(text));
+        self.push_item(Item::User(text));
         self.inflight += 1;
+        self.run_started.get_or_insert_with(Instant::now);
         self.scroll = 0;
     }
 
     pub fn notice(&mut self, text: impl Into<String>) {
-        self.items.push(Item::Notice(text.into()));
+        self.push_item(Item::Notice(text.into()));
+    }
+
+    /// One prompt ended. `all` is true when the queued ones were dropped too.
+    fn finish_run(&mut self, all: bool) {
+        self.inflight = if all {
+            0
+        } else {
+            self.inflight.saturating_sub(1)
+        };
+        self.run_started = (self.inflight > 0).then(Instant::now);
+    }
+
+    /// The run is over: a call still marked as running will get no result.
+    fn stop_running_calls(&mut self, why: &str) {
+        fn stop(items: &mut [Item], why: &str) -> bool {
+            let mut any = false;
+            for it in items {
+                if let Item::Tool {
+                    state,
+                    output,
+                    started,
+                    elapsed,
+                    children,
+                    ..
+                } = it
+                {
+                    any |= stop(children, why);
+                    if *state == ToolState::Running {
+                        *state = ToolState::Failed;
+                        *output = why.to_owned();
+                        *elapsed = Some(started.elapsed());
+                        any = true;
+                    }
+                }
+            }
+            any
+        }
+        // The calls of a run come after its prompt, so the tail is enough.
+        let from = self
+            .items
+            .iter()
+            .rposition(|it| matches!(it, Item::User(_)))
+            .unwrap_or(0);
+        if stop(&mut self.items[from..], why) {
+            self.touch(from);
+        }
+    }
+
+    /// Sets the theme called `name`, or lists the themes.
+    pub fn set_theme(&mut self, name: Option<&str>) {
+        match name.map(|n| (n, Theme::by_name(n))) {
+            Some((_, Some(theme))) => {
+                self.theme = theme;
+                self.notice(format!("theme: {}", theme.name));
+            }
+            Some((n, None)) => {
+                self.notice(format!(
+                    "unknown theme: {n}\nthemes: {}",
+                    theme::NAMES.join(", ")
+                ));
+            }
+            None => self.notice(format!(
+                "theme: {}\nthemes: {}",
+                self.theme.name,
+                theme::NAMES.join(", ")
+            )),
+        }
     }
 
     pub fn apply_event(&mut self, ev: UiEvent) {
         match ev {
             UiEvent::Text { text } => match self.items.last_mut() {
-                Some(Item::Assistant(s)) => s.push_str(&text),
-                _ => self.items.push(Item::Assistant(text)),
+                Some(Item::Assistant(s)) => {
+                    s.push_str(&text);
+                    self.touch(self.items.len() - 1);
+                }
+                _ => self.push_item(Item::Assistant(text)),
             },
-            UiEvent::ToolStart { id, name, input } => {
-                let summary = summarize_input(&input);
-                self.items.push(Item::Tool {
+            UiEvent::ToolStart {
+                id,
+                name,
+                input,
+                parent,
+            } => {
+                let (summary, path) = summarize_input(&input);
+                let call = Item::Tool {
                     id,
                     name,
                     summary,
+                    path,
                     state: ToolState::Running,
                     output: String::new(),
-                });
+                    diff: None,
+                    started: Instant::now(),
+                    elapsed: None,
+                    children: Vec::new(),
+                };
+                // A call made inside another goes under it. Without its outer call
+                // (which should not happen) it still shows, at the top level.
+                match parent.and_then(|p| find_call(&mut self.items, &p)) {
+                    Some((idx, Item::Tool { children, .. })) => {
+                        children.push(call);
+                        self.touch(idx);
+                    }
+                    _ => self.push_item(call),
+                }
             }
             UiEvent::ToolEnd {
                 id,
                 ok,
                 output: out,
+                diff: d,
                 ..
             } => {
-                for it in self.items.iter_mut().rev() {
-                    if let Item::Tool {
-                        id: i,
+                if let Some((
+                    idx,
+                    Item::Tool {
                         state,
                         output,
+                        diff,
+                        started,
+                        elapsed,
                         ..
-                    } = it
-                        && *i == id
-                    {
-                        *state = if ok { ToolState::Ok } else { ToolState::Failed };
-                        *output = out;
-                        break;
+                    },
+                )) = find_call(&mut self.items, &id)
+                {
+                    *state = if ok { ToolState::Ok } else { ToolState::Failed };
+                    *output = out;
+                    *diff = d;
+                    *elapsed = Some(started.elapsed());
+                    self.touch(idx);
+                }
+            }
+            UiEvent::Usage {
+                input,
+                output,
+                cache_read,
+                cache_write,
+                total,
+                context_window,
+                ms,
+            } => {
+                let s = &mut self.stats;
+                s.context = total;
+                s.window = context_window.or(s.window);
+                s.input += input;
+                s.output += output;
+                s.cache_read += cache_read;
+                s.cache_write += cache_write;
+                if ms > 0 && output > 0 {
+                    s.speeds.push(output as f64 * 1000.0 / ms as f64);
+                    if s.speeds.len() > SPEED_HISTORY {
+                        s.speeds.remove(0);
                     }
                 }
             }
-            UiEvent::Done { .. } => self.inflight = self.inflight.saturating_sub(1),
+            UiEvent::Done { .. } => {
+                self.stats.turns += 1;
+                self.stop_running_calls("did not finish");
+                self.finish_run(false);
+            }
             UiEvent::Cancelled => {
-                self.inflight = 0;
-                self.items.push(Item::Notice("cancelled".into()));
+                self.stop_running_calls("cancelled");
+                self.finish_run(true);
+                self.push_item(Item::Notice("cancelled".into()));
             }
             UiEvent::Error { message } => {
-                self.inflight = self.inflight.saturating_sub(1);
-                self.items.push(Item::Error(message));
+                self.stop_running_calls("interrupted");
+                self.finish_run(false);
+                self.push_item(Item::Error(message));
             }
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
                     self.model = m.to_owned();
                 } else if let Some(s) = message.strip_prefix("session: ") {
                     self.session = s.to_owned();
+                    // Another conversation: its context starts again.
+                    self.stats = Stats::default();
                 }
-                self.items.push(Item::Notice(message));
+                self.push_item(Item::Notice(message));
             }
         }
     }
@@ -186,6 +420,10 @@ impl App {
             KeyCode::Esc if self.running() => KeyOutcome::Cancel,
             KeyCode::Char('j') if ctrl => {
                 self.insert('\n');
+                KeyOutcome::None
+            }
+            KeyCode::Char('o') if ctrl => {
+                self.expanded = !self.expanded;
                 KeyOutcome::None
             }
             KeyCode::Enter => {
@@ -229,6 +467,11 @@ impl App {
                 self.cursor = 0;
                 KeyOutcome::None
             }
+            // Jump to the latest message. A plain End does so when there is no text to move in.
+            KeyCode::End if ctrl || self.input.is_empty() => {
+                self.scroll = 0;
+                KeyOutcome::None
+            }
             KeyCode::End => {
                 self.cursor = self.input.chars().count();
                 KeyOutcome::None
@@ -242,11 +485,17 @@ impl App {
                 KeyOutcome::None
             }
             KeyCode::PageUp => {
-                self.scroll += 10;
+                let limit = self.max_scroll.get();
+                self.scroll = self
+                    .scroll
+                    .min(limit)
+                    .saturating_add(self.page.get())
+                    .min(limit);
                 KeyOutcome::None
             }
             KeyCode::PageDown => {
-                self.scroll = self.scroll.saturating_sub(10);
+                let limit = self.max_scroll.get();
+                self.scroll = self.scroll.min(limit).saturating_sub(self.page.get());
                 KeyOutcome::None
             }
             _ => KeyOutcome::None,
@@ -290,123 +539,160 @@ impl App {
         self.hist_pos = Some(pos);
         self.set_input(self.history[pos].clone());
     }
+
+    /// Brings the cached rows up to date for `width` columns. Returns the row count.
+    fn refresh_rows(&self, width: usize) -> usize {
+        let mut cache = self.cache.borrow_mut();
+        let key = (width, self.theme.name, self.expanded);
+        if cache.key != Some(key) {
+            cache.key = Some(key);
+            cache.blocks.clear();
+        }
+        let dirty = self.dirty_from.replace(usize::MAX);
+        while let Some(b) = cache.blocks.last() {
+            // A tool call added right after a run of calls joins that run.
+            let joins = b.end == dirty
+                && b.tools
+                && matches!(self.items.get(dirty), Some(Item::Tool { .. }));
+            if b.end > dirty || joins {
+                cache.blocks.pop();
+            } else {
+                break;
+            }
+        }
+        let cx = transcript::Ctx {
+            width,
+            theme: &self.theme,
+            expanded: self.expanded,
+            frame: self.frame,
+        };
+        let is_tool = |it: &Item| matches!(it, Item::Tool { .. });
+        let mut start = cache.blocks.last().map_or(0, |b| b.end);
+        while start < self.items.len() {
+            let tools = is_tool(&self.items[start]);
+            let end = if tools {
+                start
+                    + self.items[start..]
+                        .iter()
+                        .take_while(|it| is_tool(it))
+                        .count()
+            } else {
+                start + 1
+            };
+            let block = &self.items[start..end];
+            let prev = start.checked_sub(1).map(|p| &self.items[p]);
+            // A running call shows its elapsed time: make its rows again next time.
+            if block.iter().any(|it| {
+                matches!(
+                    it,
+                    Item::Tool {
+                        state: ToolState::Running,
+                        ..
+                    }
+                )
+            }) {
+                self.touch(start);
+            }
+            cache.blocks.push(CachedBlock {
+                end,
+                tools,
+                rows: transcript::block_rows(block, prev, &cx),
+            });
+            start = end;
+        }
+        cache.blocks.iter().map(|b| b.rows.len()).sum()
+    }
+
+    /// Rows `from..to` of the conversation, as last refreshed.
+    fn rows(&self, from: usize, to: usize) -> Vec<Line<'static>> {
+        let cache = self.cache.borrow();
+        let mut out = Vec::with_capacity(to.saturating_sub(from));
+        let mut at = 0;
+        for b in &cache.blocks {
+            let next = at + b.rows.len();
+            if next > from && at < to {
+                let lo = from.saturating_sub(at);
+                let hi = (to - at).min(b.rows.len());
+                out.extend(b.rows[lo..hi].iter().cloned());
+            }
+            at = next;
+            if at >= to {
+                break;
+            }
+        }
+        out
+    }
 }
 
-/// A one-line description of a tool input: the command or the path.
-fn summarize_input(raw: &str) -> String {
+/// The tool call `id`, wherever it is nested, and the index of the top-level
+/// item that holds it. The newest calls are searched first.
+fn find_call<'a>(items: &'a mut [Item], id: &str) -> Option<(usize, &'a mut Item)> {
+    fn within<'a>(it: &'a mut Item, id: &str) -> Option<&'a mut Item> {
+        let Item::Tool { id: own, .. } = it else {
+            return None;
+        };
+        if own == id {
+            return Some(it);
+        }
+        let Item::Tool { children, .. } = it else {
+            return None;
+        };
+        children.iter_mut().rev().find_map(|c| within(c, id))
+    }
+    items
+        .iter_mut()
+        .enumerate()
+        .rev()
+        .find_map(|(idx, it)| within(it, id).map(|found| (idx, found)))
+}
+
+/// A one-line description of a tool input (the command, the path, the task or the
+/// code), and the path.
+fn summarize_input(raw: &str) -> (String, Option<String>) {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return raw.chars().take(80).collect();
+        return (raw.chars().take(80).collect(), None);
     };
-    for key in ["command", "path"] {
+    let path = v.get("path").and_then(|s| s.as_str()).map(str::to_owned);
+    for key in ["command", "path", "task", "code"] {
         if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
-            return s.lines().next().unwrap_or("").chars().take(100).collect();
+            let line = s.lines().next().unwrap_or("").chars().take(100).collect();
+            return (line, path);
         }
     }
-    raw.chars().take(80).collect()
+    let empty = v.as_object().is_some_and(serde_json::Map::is_empty);
+    let text = if empty {
+        String::new()
+    } else {
+        raw.chars().take(80).collect()
+    };
+    (text, path)
 }
 
-/// Hard-wraps `text` to `width` display columns. Always returns at least one row.
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut rows = Vec::new();
-    for line in text.split('\n') {
-        let mut row = String::new();
-        let mut w = 0;
-        for c in line.chars() {
-            let cw = c.width().unwrap_or(0);
-            if w + cw > width {
-                rows.push(std::mem::take(&mut row));
-                w = 0;
-            }
-            row.push(c);
-            w += cw;
+/// The branch checked out in the repository that holds `dir`. A detached HEAD
+/// gives the start of its commit id.
+pub fn git_branch(dir: &Path) -> Option<String> {
+    let dot_git = dir
+        .ancestors()
+        .map(|d| d.join(".git"))
+        .find(|p| p.exists())?;
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        // A worktree or submodule: `.git` is a file that points to the directory.
+        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let target = PathBuf::from(text.strip_prefix("gitdir:")?.trim());
+        if target.is_absolute() {
+            target
+        } else {
+            dot_git.parent()?.join(target)
         }
-        rows.push(row);
-    }
-    rows
-}
-
-/// Lines of tool output shown under a tool call.
-const TOOL_OUTPUT_LINES: usize = 6;
-
-/// The display rows of the conversation, styled, at `width`.
-fn conversation_rows(items: &[Item], width: usize) -> Vec<Line<'static>> {
-    let mut out: Vec<Line<'static>> = Vec::new();
-    for it in items {
-        match it {
-            Item::User(t) => {
-                for r in wrap(&format!("> {t}"), width) {
-                    out.push(Line::styled(
-                        r,
-                        Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-                    ));
-                }
-            }
-            Item::Assistant(t) => {
-                let mut in_code = false;
-                for line in t.split('\n') {
-                    let fence = line.trim_start().starts_with("```");
-                    if fence {
-                        in_code = !in_code;
-                    }
-                    let style = if fence || in_code {
-                        Style::new().fg(Color::Yellow)
-                    } else if line.starts_with('#') {
-                        Style::new().add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::new()
-                    };
-                    for r in wrap(line, width) {
-                        out.push(Line::styled(r, style));
-                    }
-                }
-            }
-            Item::Tool {
-                name,
-                summary,
-                state,
-                output,
-                ..
-            } => {
-                let (mark, color) = match state {
-                    ToolState::Running => ("…", Color::DarkGray),
-                    ToolState::Ok => ("✓", Color::Green),
-                    ToolState::Failed => ("✗", Color::Red),
-                };
-                let text = format!("{mark} {name} {summary}");
-                for r in wrap(&text, width) {
-                    out.push(Line::styled(r, Style::new().fg(color)));
-                }
-                // Output preview: a few lines, indented and dim.
-                let lines: Vec<&str> = output.lines().collect();
-                for l in lines.iter().take(TOOL_OUTPUT_LINES) {
-                    for r in wrap(&format!("  {l}"), width) {
-                        out.push(Line::styled(r, Style::new().fg(Color::DarkGray)));
-                    }
-                }
-                if lines.len() > TOOL_OUTPUT_LINES {
-                    let more = format!("  … {} more lines", lines.len() - TOOL_OUTPUT_LINES);
-                    out.push(Line::styled(more, Style::new().fg(Color::DarkGray)));
-                }
-            }
-            Item::Notice(t) => {
-                for r in wrap(t, width) {
-                    out.push(Line::styled(
-                        r,
-                        Style::new()
-                            .fg(Color::DarkGray)
-                            .add_modifier(Modifier::ITALIC),
-                    ));
-                }
-            }
-            Item::Error(t) => {
-                for r in wrap(&format!("error: {t}"), width) {
-                    out.push(Line::styled(r, Style::new().fg(Color::Red)));
-                }
-            }
-        }
-    }
-    out
+    };
+    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+    let head = head.trim();
+    Some(match head.strip_prefix("ref: refs/heads/") {
+        Some(branch) => branch.to_owned(),
+        None => head.chars().take(7).collect(),
+    })
 }
 
 /// Rows of the input box and the cursor's (row, col) within them.
@@ -440,10 +726,26 @@ fn input_layout(input: &str, cursor: usize, width: usize) -> (Vec<String>, (usiz
     (rows, pos)
 }
 
+/// Columns the `› ` mark takes in front of the input text.
+const PROMPT_W: u16 = 2;
+
 pub fn draw(f: &mut Frame, app: &App) {
+    let t = &app.theme;
     let area = f.area();
-    let inner_w = usize::from(area.width.saturating_sub(2)).max(1);
-    let (input_rows, cur) = input_layout(&app.input, app.cursor, inner_w);
+    let side_w = if app.show_sidebar {
+        sidebar::width_for(area.width)
+    } else {
+        0
+    };
+    let [main, side] =
+        Layout::horizontal([Constraint::Min(1), Constraint::Length(side_w)]).areas(area);
+    if side_w > 0 {
+        sidebar::draw(f, side, app);
+    }
+
+    let inner_w = usize::from(main.width.saturating_sub(2)).max(1);
+    let text_w = inner_w.saturating_sub(usize::from(PROMPT_W)).max(1);
+    let (input_rows, cur) = input_layout(&app.input, app.cursor, text_w);
     // The approval box is sized to its prompt (up to 10 rows) so the user can
     // see which tool and input they are approving; the input box caps at 6.
     let approval_rows = app.approval.as_ref().map(|p| wrap(p, inner_w));
@@ -451,33 +753,34 @@ pub fn draw(f: &mut Frame, app: &App) {
         Some(r) => r.len().min(10),
         None => input_rows.len().min(6),
     };
-    let input_h = (box_rows + 2) as u16;
-    let [conv, input, status] = Layout::vertical([
+    let [conv, input] = Layout::vertical([
         Constraint::Min(1),
-        Constraint::Length(input_h),
-        Constraint::Length(1),
+        Constraint::Length((box_rows + 2) as u16),
     ])
-    .areas(area);
+    .areas(main);
 
-    // Conversation: show the last `height` rows, shifted up by `scroll`.
-    let rows = conversation_rows(&app.items, usize::from(conv.width).max(1));
-    let h = usize::from(conv.height);
-    let max_scroll = rows.len().saturating_sub(h);
-    let scroll = app.scroll.min(max_scroll);
-    let end = rows.len() - scroll;
-    let start = end.saturating_sub(h);
-    f.render_widget(Paragraph::new(rows[start..end].to_vec()), conv);
+    draw_conversation(f, conv, app);
 
-    // Input or approval prompt.
-    let (title, body): (&str, Vec<Line>) = match &app.approval {
-        Some(p) => (
-            " approve? [y]es / [n]o ",
-            wrap(p, inner_w).into_iter().map(Line::from).collect(),
-        ),
-        None => (
-            " message ",
-            input_rows.iter().cloned().map(Line::from).collect(),
-        ),
+    // The composer: input or approval prompt, in a frame that names the project
+    // and the model.
+    let text = Style::new().fg(t.text);
+    let body: Vec<Line> = match &approval_rows {
+        Some(rows) => rows
+            .iter()
+            .cloned()
+            .map(|r| Line::styled(r, text))
+            .collect(),
+        None => input_rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let mark = if i == 0 { "› " } else { "  " };
+                Line::from(vec![
+                    Span::styled(mark, Style::new().fg(t.accent)),
+                    Span::styled(r.clone(), text),
+                ])
+            })
+            .collect(),
     };
     let visible = usize::from(input.height.saturating_sub(2));
     // Typed text follows the cursor (show the tail); an approval prompt is read
@@ -487,32 +790,115 @@ pub fn draw(f: &mut Frame, app: &App) {
     } else {
         body.len().saturating_sub(visible)
     };
-    let block = UiBlock::default().borders(Borders::ALL).title(title);
-    f.render_widget(Paragraph::new(body[skip..].to_vec()).block(block), input);
+    f.render_widget(
+        Paragraph::new(body[skip..].to_vec()).block(composer_frame(app, main.width, side_w > 0)),
+        input,
+    );
     if app.approval.is_none() {
         let row = cur.0.saturating_sub(skip);
         f.set_cursor_position(Position::new(
-            input.x + 1 + cur.1 as u16,
+            input.x + 1 + PROMPT_W + cur.1 as u16,
             (input.y + 1 + row as u16).min(input.y + input.height.saturating_sub(2)),
         ));
     }
+}
 
-    let state = match app.inflight {
-        0 => "idle".to_owned(),
-        1 => "running".to_owned(),
-        n => format!("running +{} queued", n - 1),
-    };
-    let line = Line::from(vec![
-        Span::styled(
-            format!(" {} ", app.model),
-            Style::new().fg(Color::Black).bg(Color::Cyan),
-        ),
-        Span::raw(format!(
-            " session {} · {state} · Esc cancels · /help",
-            app.session
-        )),
-    ]);
-    f.render_widget(Paragraph::new(line), Rect { ..status });
+/// The conversation: the last rows that fit, shifted up by `scroll`.
+fn draw_conversation(f: &mut Frame, conv: Rect, app: &App) {
+    let t = &app.theme;
+    if app.items.is_empty() {
+        let lines = vec![
+            Line::styled(
+                "buu",
+                Style::new().fg(t.accent).add_modifier(Modifier::BOLD),
+            ),
+            Line::styled(
+                "Type a message, or /help for the commands.",
+                Style::new().fg(t.dim),
+            ),
+        ];
+        f.render_widget(Paragraph::new(lines), conv);
+        return;
+    }
+    let total = app.refresh_rows(usize::from(conv.width).max(1));
+    let h = usize::from(conv.height);
+    let max_scroll = total.saturating_sub(h);
+    app.max_scroll.set(max_scroll);
+    app.page.set(h.saturating_sub(2).max(1));
+    let scroll = app.scroll.min(max_scroll);
+    let end = total - scroll;
+    f.render_widget(Paragraph::new(app.rows(end.saturating_sub(h), end)), conv);
+
+    if scroll > 0 && conv.height > 1 {
+        let hint = format!(" ↓ {scroll} more lines · Ctrl+End ");
+        let w = (text::width(&hint) as u16).min(conv.width);
+        let at = Rect {
+            x: conv.x + (conv.width - w) / 2,
+            y: conv.y + conv.height - 1,
+            width: w,
+            height: 1,
+        };
+        f.render_widget(Clear, at);
+        let style = Style::new().fg(t.accent).add_modifier(Modifier::REVERSED);
+        f.render_widget(Paragraph::new(Line::styled(hint, style)), at);
+    }
+}
+
+/// The border of the composer. The top edge shows what is going on. The bottom
+/// edge names the project and branch on the left, and the model on the right.
+fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
+    let t = &app.theme;
+    let dim = Style::new().fg(t.dim);
+    let mut block = UiBlock::bordered().border_style(Style::new().fg(t.border));
+
+    if app.approval.is_some() {
+        let warn = Style::new().fg(t.warn).add_modifier(Modifier::BOLD);
+        block = block
+            .border_style(Style::new().fg(t.warn))
+            .title_top(Line::styled(" approve? [y]es / [n]o ", warn));
+    } else if app.running() {
+        let spin = transcript::SPINNER[app.frame % transcript::SPINNER.len()];
+        let took = app.run_started.map_or(Duration::ZERO, |s| s.elapsed());
+        let mut label = format!(" working {}s", took.as_secs());
+        if app.inflight > 1 {
+            label.push_str(&format!(" · {} queued", app.inflight - 1));
+        }
+        label.push_str(" · esc to cancel ");
+        block = block.title_top(Line::from(vec![
+            Span::styled(format!(" {spin}"), Style::new().fg(t.accent)),
+            Span::styled(label, dim),
+        ]));
+    }
+
+    let mut left = vec![Span::styled(
+        format!(" {}", app.project),
+        Style::new().fg(t.accent),
+    )];
+    match &app.branch {
+        Some(b) => left.push(Span::styled(format!(" / {b} "), dim)),
+        None => left.push(Span::raw(" ")),
+    }
+    let mut right = format!(" {} · {}", app.model, app.session);
+    // The sidebar shows the context use. Without it, the frame does.
+    if let (false, Some(win)) = (sidebar, app.stats.window.filter(|w| *w > 0)) {
+        right.push_str(&format!(
+            " · {:.0}%",
+            app.stats.context as f64 * 100.0 / win as f64
+        ));
+    }
+    right.push(' ');
+    let room = usize::from(width.saturating_sub(4));
+    let left_w: usize = left.iter().map(|s| text::width(&s.content)).sum();
+    if app.project.is_empty() {
+        block = block.title_bottom(Line::styled(text::clip(&right, room), dim).right_aligned());
+    } else if left_w + text::width(&right) + 2 <= room {
+        block = block
+            .title_bottom(Line::from(left).left_aligned())
+            .title_bottom(Line::styled(right, dim).right_aligned());
+    } else {
+        block = block.title_bottom(Line::from(text::clip_spans(left, room)).left_aligned());
+    }
+    block
 }
 
 struct TerminalGuard;
@@ -532,15 +918,27 @@ impl Drop for TerminalGuard {
     }
 }
 
+/// What `run` needs besides the agent.
+pub struct Options {
+    pub model: String,
+    pub session: String,
+    pub initial_prompt: Option<String>,
+    pub prompts_dir: Option<PathBuf>,
+    pub session_root: PathBuf,
+    pub theme: Theme,
+    pub sidebar: bool,
+    /// Names of the MCP servers and the skills, for the sidebar.
+    pub mcp: Vec<String>,
+    pub skills: Vec<String>,
+    /// Notes to show when the UI starts.
+    pub notices: Vec<String>,
+}
+
 /// Runs the interactive UI until the user quits.
 pub async fn run(
     mut svc: Service,
     mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
-    model: String,
-    session: String,
-    initial_prompt: Option<String>,
-    prompts_dir: Option<PathBuf>,
-    session_root: PathBuf,
+    opts: Options,
 ) -> std::io::Result<()> {
     let _guard = TerminalGuard::enter()?;
     let prev = std::panic::take_hook();
@@ -551,9 +949,37 @@ pub async fn run(
     }));
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
+    let Options {
+        model,
+        session,
+        initial_prompt,
+        prompts_dir,
+        session_root,
+        theme,
+        sidebar,
+        mcp,
+        skills,
+        notices,
+    } = opts;
+    let cwd = std::env::current_dir().unwrap_or_default();
     let mut app = App::new(model, session);
+    app.theme = theme;
+    app.show_sidebar = sidebar;
+    app.mcp = mcp;
+    app.skills = skills;
+    app.project = cwd
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    app.branch = git_branch(&cwd);
+    for note in notices {
+        app.notice(note);
+    }
     let mut keys = EventStream::new();
     let mut pending_reply: Option<tokio::sync::oneshot::Sender<bool>> = None;
+    // Drives the working animation and the elapsed times. It fires only during a run.
+    let mut tick = tokio::time::interval(Duration::from_millis(120));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     if let Some(p) = initial_prompt {
         app.push_user(p.clone());
@@ -580,6 +1006,7 @@ pub async fn run(
                         }
                         Action::Quit => app.quit = true,
                         Action::Compact => {
+                            app.notice("compacting: the model is writing a summary of the older turns");
                             let _ = svc.commands.send(Command::Compact);
                         }
                         Action::Fork => {
@@ -596,16 +1023,25 @@ pub async fn run(
                                 app.notice(format!("sessions:\n{}", sessions::tree(&list).join("\n")));
                             }
                         }
+                        Action::Theme(name) => app.set_theme(name.as_deref()),
+                        Action::Sidebar => app.show_sidebar = !app.show_sidebar,
                         Action::Help => app.notice(commands::HELP),
                         Action::Message(m) => app.notice(m),
                     },
                 }
             }
-            Some(ev) = svc.events.recv() => app.apply_event(ev),
+            Some(ev) = svc.events.recv() => {
+                // A run may have switched the branch.
+                if ev.is_terminal() {
+                    app.branch = git_branch(&cwd);
+                }
+                app.apply_event(ev);
+            }
             Some(req) = approvals.recv(), if app.approval.is_none() => {
                 pending_reply = Some(req.reply);
                 app.approval = Some(req.prompt);
             }
+            _ = tick.tick(), if app.running() => app.frame = app.frame.wrapping_add(1),
         }
     }
     svc.cancel.notify_one();
@@ -652,6 +1088,41 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+    fn tool(
+        app: &mut App,
+        id: &str,
+        name: &str,
+        input: &str,
+        ok: bool,
+        output: &str,
+        diff: Option<&str>,
+    ) {
+        app.apply_event(UiEvent::ToolStart {
+            id: id.into(),
+            name: name.into(),
+            input: input.into(),
+            parent: None,
+        });
+        app.apply_event(UiEvent::ToolEnd {
+            id: id.into(),
+            name: name.into(),
+            ok,
+            output: output.into(),
+            diff: diff.map(str::to_owned),
+            parent: None,
+        });
+    }
+    fn usage(output: u64, total: u64, cache_read: u64, ms: u64) -> UiEvent {
+        UiEvent::Usage {
+            input: total - output - cache_read,
+            output,
+            cache_read,
+            cache_write: 0,
+            total,
+            context_window: Some(200_000),
+            ms,
+        }
     }
 
     #[test]
@@ -701,17 +1172,15 @@ mod tests {
         app.push_user("hi".into());
         app.apply_event(UiEvent::Text { text: "Hel".into() });
         app.apply_event(UiEvent::Text { text: "lo".into() });
-        app.apply_event(UiEvent::ToolStart {
-            id: "1".into(),
-            name: "shell".into(),
-            input: r#"{"command":"ls"}"#.into(),
-        });
-        app.apply_event(UiEvent::ToolEnd {
-            id: "1".into(),
-            name: "shell".into(),
-            ok: true,
-            output: "a\nb".into(),
-        });
+        tool(
+            &mut app,
+            "1",
+            "shell",
+            r#"{"command":"ls"}"#,
+            true,
+            "a\nb",
+            None,
+        );
         app.apply_event(UiEvent::Done {
             stop_reason: "EndTurn".into(),
         });
@@ -720,31 +1189,357 @@ mod tests {
             matches!(&app.items[2], Item::Tool { summary, state: ToolState::Ok, .. } if summary == "ls")
         );
         assert!(!app.running());
-        assert!(matches!(&app.items[2], Item::Tool { output, .. } if output == "a\nb"));
+        assert!(
+            matches!(&app.items[2], Item::Tool { output, elapsed: Some(_), .. } if output == "a\nb")
+        );
+        assert_eq!(app.stats.turns, 1);
     }
 
     #[test]
-    fn tool_output_is_previewed_and_truncated() {
+    fn a_single_tool_call_shows_its_size_and_expands_to_its_output() {
         let mut app = App::new("m".into(), "s".into());
-        app.apply_event(UiEvent::ToolStart {
-            id: "1".into(),
-            name: "shell".into(),
-            input: "{}".into(),
-        });
-        let out = (0..10)
+        let out = (0..50)
             .map(|i| format!("row{i}"))
             .collect::<Vec<_>>()
             .join("\n");
+        tool(
+            &mut app,
+            "1",
+            "shell",
+            r#"{"command":"seq 50"}"#,
+            true,
+            &out,
+            None,
+        );
+        let s = screen(&app, 60, 50);
+        assert!(s.contains("✓ shell (seq 50)"), "{s}");
+        assert!(s.contains("└ 50 lines · "), "{s}");
+        assert!(!s.contains("row0"), "output shown while collapsed:\n{s}");
+        assert!(
+            !s.contains("tool calls"),
+            "one call needs no group header:\n{s}"
+        );
+
+        app.on_key(ctrl('o'));
+        let s = screen(&app, 60, 50);
+        // A long output shows its start and its end.
+        assert!(s.contains("row0") && s.contains("row23"), "{s}");
+        assert!(!s.contains("row24") && !s.contains("row33"), "{s}");
+        assert!(s.contains("… 10 more lines …"), "{s}");
+        assert!(s.contains("row34") && s.contains("row49"), "{s}");
+    }
+
+    #[test]
+    fn a_failure_can_be_read_without_running_the_command_again() {
+        // The error is on line seven. The old six-line preview stopped short of it.
+        let mut app = App::new("m".into(), "s".into());
+        let out = "l1\nl2\nl3\nl4\nl5\nl6\nerror[E0308]: mismatched types\nl8";
+        tool(
+            &mut app,
+            "1",
+            "shell",
+            r#"{"command":"cargo build"}"#,
+            false,
+            out,
+            None,
+        );
+        app.on_key(ctrl('o'));
+        let s = screen(&app, 70, 20);
+        assert!(s.contains("error[E0308]: mismatched types"), "{s}");
+
+        // The error ends a long output. It shows under the call, collapsed or not.
+        let mut app = App::new("m".into(), "s".into());
+        let mut out: String = (0..300).map(|i| format!("row{i}\n")).collect();
+        out.push_str("test result: FAILED. 1 failed");
+        tool(
+            &mut app,
+            "1",
+            "shell",
+            r#"{"command":"cargo test"}"#,
+            false,
+            &out,
+            None,
+        );
+        let s = screen(&app, 70, 12);
+        assert!(s.contains("└ test result: FAILED. 1 failed · "), "{s}");
+        app.on_key(ctrl('o'));
+        let s = screen(&app, 70, 60);
+        assert!(s.contains("row0") && s.contains("row299"), "{s}");
+        assert!(s.contains("… 261 more lines …"), "{s}");
+    }
+
+    #[test]
+    fn consecutive_tool_calls_form_a_group() {
+        let mut app = App::new("m".into(), "s".into());
+        tool(
+            &mut app,
+            "1",
+            "shell",
+            r#"{"command":"ls"}"#,
+            true,
+            "a\nb\nc",
+            None,
+        );
+        tool(
+            &mut app,
+            "2",
+            "read",
+            r#"{"path":"/w/a.rs"}"#,
+            true,
+            "x",
+            None,
+        );
+        tool(
+            &mut app,
+            "3",
+            "read",
+            r#"{"path":"/w/gone"}"#,
+            false,
+            "ENOENT: no such file",
+            None,
+        );
+        let s = screen(&app, 70, 16);
+        assert!(
+            s.contains("✗ Done (3 tool calls · 1 failed) ctrl+o to expand"),
+            "{s}"
+        );
+        assert!(s.contains("├─ ✓ shell (ls)"), "{s}");
+        assert!(s.contains("│  └ 3 lines · "), "{s}");
+        assert!(s.contains("├─ ✓ read (/w/a.rs)"), "{s}");
+        assert!(s.contains("│  └ 1 line · "), "{s}");
+        assert!(s.contains("└─ ✗ read (/w/gone)"), "{s}");
+        assert!(s.contains("   └ ENOENT: no such file · "), "{s}");
+
+        // Text between two calls ends the group.
+        app.apply_event(UiEvent::Text {
+            text: "next".into(),
+        });
+        tool(
+            &mut app,
+            "4",
+            "shell",
+            r#"{"command":"pwd"}"#,
+            true,
+            "/w",
+            None,
+        );
+        let s = screen(&app, 70, 24);
+        assert!(s.contains("(3 tool calls"), "{s}");
+        assert!(s.contains("\n✓ shell (pwd)"), "{s}");
+    }
+
+    #[test]
+    fn a_running_group_says_so() {
+        let mut app = App::new("m".into(), "s".into());
+        tool(
+            &mut app,
+            "1",
+            "shell",
+            r#"{"command":"ls"}"#,
+            true,
+            "a",
+            None,
+        );
+        app.apply_event(UiEvent::ToolStart {
+            id: "2".into(),
+            name: "shell".into(),
+            input: r#"{"command":"sleep 9"}"#.into(),
+            parent: None,
+        });
+        let s = screen(&app, 70, 12);
+        assert!(s.contains("Running (2 tool calls)"), "{s}");
+        assert!(s.contains("└ running "), "{s}");
+        // The call ends: the cached rows of the group are made again.
         app.apply_event(UiEvent::ToolEnd {
-            id: "1".into(),
+            id: "2".into(),
             name: "shell".into(),
             ok: true,
-            output: out,
+            output: String::new(),
+            diff: None,
+            parent: None,
         });
-        let s = screen(&app, 40, 14);
-        assert!(s.contains("row0") && s.contains("row5"), "{s}");
-        assert!(!s.contains("row6"), "{s}");
-        assert!(s.contains("4 more lines"), "{s}");
+        let s = screen(&app, 70, 12);
+        assert!(s.contains("✓ Done (2 tool calls)"), "{s}");
+        assert!(s.contains("└ no output · "), "{s}");
+    }
+
+    #[test]
+    fn an_edit_shows_its_counts_and_a_diff_preview() {
+        let mut app = App::new("m".into(), "s".into());
+        let mut diff = String::from("@@ -1,2 +1,30 @@\n fn a() {}\n-old\n");
+        for i in 0..29 {
+            diff.push_str(&format!("+new{i}\n"));
+        }
+        tool(
+            &mut app,
+            "1",
+            "edit",
+            r#"{"path":"/w/a.rs"}"#,
+            true,
+            "ok",
+            Some(&diff),
+        );
+        let s = screen(&app, 70, 50);
+        assert!(s.contains("✓ edit (/w/a.rs)"), "{s}");
+        assert!(s.contains("└ +29 -1 · "), "{s}");
+        assert!(s.contains("   1   fn a() {}"), "{s}");
+        assert!(s.contains("   2 - old"), "{s}");
+        assert!(s.contains("  15 + new13"), "{s}");
+        assert!(!s.contains("new14"), "{s}");
+        assert!(s.contains("… 15 more lines · ctrl+o to expand"), "{s}");
+
+        app.on_key(ctrl('o'));
+        let s = screen(&app, 70, 50);
+        assert!(s.contains("  30 + new28"), "{s}");
+    }
+
+    fn start(app: &mut App, id: &str, name: &str, input: &str, parent: Option<&str>) {
+        app.apply_event(UiEvent::ToolStart {
+            id: id.into(),
+            name: name.into(),
+            input: input.into(),
+            parent: parent.map(str::to_owned),
+        });
+    }
+    fn finish(app: &mut App, id: &str, ok: bool, output: &str) {
+        app.apply_event(UiEvent::ToolEnd {
+            id: id.into(),
+            name: String::new(),
+            ok,
+            output: output.into(),
+            diff: None,
+            parent: None,
+        });
+    }
+
+    #[test]
+    fn a_helper_agents_calls_nest_under_the_subagent_call() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("delegate".into());
+        start(
+            &mut app,
+            "p1",
+            "subagent",
+            r#"{"task":"count the files"}"#,
+            None,
+        );
+        // The main agent goes on while the helper works in the background.
+        app.apply_event(UiEvent::Text {
+            text: "the helper is on it".into(),
+        });
+        for i in 0..5 {
+            let id = format!("c{i}");
+            start(
+                &mut app,
+                &id,
+                "shell",
+                &format!(r#"{{"command":"step {i}"}}"#),
+                Some("p1"),
+            );
+            if i < 4 {
+                finish(&mut app, &id, true, "ok");
+            }
+        }
+        // The helper's calls are inside the subagent item, not after the text.
+        assert_eq!(app.items.len(), 3);
+        assert!(matches!(&app.items[1], Item::Tool { children, .. } if children.len() == 5));
+
+        let s = screen(&app, 70, 20);
+        assert!(s.contains("subagent (count the files)"), "{s}");
+        assert!(
+            s.contains("└ running ") && s.contains(" · 5 tool calls"),
+            "{s}"
+        );
+        // Collapsed: the latest three calls, and a count of the rest.
+        assert!(s.contains("  … 2 earlier calls · ctrl+o to expand"), "{s}");
+        assert!(
+            !s.contains("step 1") && s.contains("├─ ✓ shell (step 2)"),
+            "{s}"
+        );
+        assert!(s.contains("  │  └ 1 line · "), "{s}");
+        assert!(
+            s.contains("shell (step 4)") && s.contains("     └ running "),
+            "{s}"
+        );
+        let subagent = s.find("subagent (").unwrap();
+        assert!(subagent < s.find("step 4").unwrap(), "{s}");
+        assert!(
+            s.find("step 4").unwrap() < s.find("the helper is on it").unwrap(),
+            "{s}"
+        );
+
+        finish(&mut app, "c4", true, "ok");
+        finish(&mut app, "p1", true, "there are three files");
+        app.on_key(ctrl('o'));
+        let s = screen(&app, 70, 30);
+        assert!(s.contains("✓ subagent (count the files)"), "{s}");
+        assert!(
+            s.contains("└ 1 line · ") && s.contains(" · 5 tool calls"),
+            "{s}"
+        );
+        assert!(
+            s.contains("├─ ✓ shell (step 0)") && s.contains("└─ ✓ shell (step 4)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("  there are three files"),
+            "the helper's answer:\n{s}"
+        );
+    }
+
+    #[test]
+    fn calls_nest_to_any_depth_and_an_unknown_parent_shows_at_the_top() {
+        let mut app = App::new("m".into(), "s".into());
+        start(&mut app, "p1", "subagent", r#"{"task":"outer"}"#, None);
+        start(
+            &mut app,
+            "m1",
+            "programmatic_tool_caller",
+            r#"{"code":"await shell()\nprint(1)"}"#,
+            Some("p1"),
+        );
+        start(
+            &mut app,
+            "m1:call:0",
+            "shell",
+            r#"{"command":"ls"}"#,
+            Some("m1"),
+        );
+        finish(&mut app, "m1:call:0", false, "exit code 2");
+        let s = screen(&app, 70, 12);
+        assert!(
+            s.contains("  └─ ⠋ programmatic_tool_caller (await shell())"),
+            "{s}"
+        );
+        assert!(s.contains("\n       └─ ✗ shell (ls)"), "{s}");
+        assert!(s.contains("\n          └ exit code 2 · "), "{s}");
+
+        start(&mut app, "x1", "read", r#"{"path":"/a"}"#, Some("gone"));
+        assert_eq!(app.items.len(), 2);
+    }
+
+    #[test]
+    fn a_cancelled_run_leaves_no_call_running() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("go".into());
+        start(&mut app, "p1", "subagent", r#"{"task":"t"}"#, None);
+        start(
+            &mut app,
+            "c1",
+            "shell",
+            r#"{"command":"sleep 99"}"#,
+            Some("p1"),
+        );
+        app.apply_event(UiEvent::Cancelled);
+        let s = screen(&app, 70, 12);
+        assert!(
+            s.contains("✗ subagent (t)") && s.contains("✗ shell (sleep 99)"),
+            "{s}"
+        );
+        assert!(
+            s.contains("└ cancelled · ") && !s.contains("running"),
+            "{s}"
+        );
     }
 
     #[test]
@@ -760,20 +1555,34 @@ mod tests {
     }
 
     #[test]
-    fn renders_conversation_input_and_status() {
+    fn renders_conversation_and_composer() {
         let mut app = App::new("anthropic/x".into(), "abcd1234".into());
+        app.project = "buu".into();
+        app.branch = Some("main".into());
         app.push_user("hi there".into());
         app.apply_event(UiEvent::Text {
-            text: "hello back".into(),
+            text: "hello **back**".into(),
         });
         type_str(&mut app, "next");
-        let s = screen(&app, 50, 10);
-        assert!(s.contains("> hi there"), "{s}");
+        let s = screen(&app, 60, 10);
+        assert!(s.contains("› hi there"), "{s}");
         assert!(s.contains("hello back"), "{s}");
-        assert!(s.contains("next"), "{s}");
-        assert!(s.contains("anthropic/x"), "{s}");
-        assert!(s.contains("session abcd1234"), "{s}");
-        assert!(s.contains("running"), "{s}");
+        assert!(s.contains("│› next"), "{s}");
+        assert!(s.contains("working 0s · esc to cancel"), "{s}");
+        // The bottom edge of the frame: project and branch, then model and session.
+        let last = s.lines().last().unwrap();
+        assert!(last.starts_with("└ buu / main ─"), "{last}");
+        assert!(last.ends_with("─ anthropic/x · abcd1234 ┘"), "{last}");
+    }
+
+    #[test]
+    fn a_narrow_composer_keeps_the_project_and_drops_the_model() {
+        let mut app = App::new("anthropic/claude-opus-5-5".into(), "abcd1234".into());
+        app.project = "buu".into();
+        app.branch = Some("main".into());
+        let last = screen(&app, 30, 8).lines().last().unwrap().to_owned();
+        assert!(last.starts_with("└ buu / main ─"), "{last}");
+        assert!(!last.contains("anthropic"), "{last}");
     }
 
     #[test]
@@ -781,6 +1590,7 @@ mod tests {
         let mut app = App::new("m".into(), "s".into());
         app.approval = Some("Approve \"edit\"?\n  Input: {\"path\":\"/a/b.rs\"}".into());
         let s = screen(&app, 80, 24);
+        assert!(s.contains("approve? [y]es / [n]o"), "{s}");
         assert!(s.contains("Approve \"edit\"?"), "tool name hidden:\n{s}");
         assert!(s.contains("/a/b.rs"), "input hidden:\n{s}");
         // Narrow terminal: the start of the prompt is still visible.
@@ -799,7 +1609,9 @@ mod tests {
                 message: format!("line {i}"),
             });
         }
-        assert!(screen(&app, 40, 10).contains("line 39"));
+        let s = screen(&app, 40, 10);
+        assert!(s.contains("line 39"), "{s}");
+        assert!(!s.contains("more lines"), "{s}");
         app.scroll = 1000;
         let s = screen(&app, 40, 10);
         assert!(s.contains("line 0"), "{s}");
@@ -807,11 +1619,144 @@ mod tests {
     }
 
     #[test]
-    fn wrap_respects_width_and_wide_chars() {
-        assert_eq!(wrap("abcdef", 4), ["abcd", "ef"]);
-        assert_eq!(wrap("日本語", 4), ["日本", "語"]);
-        assert_eq!(wrap("", 4), [""]);
-        assert_eq!(wrap("a\nb", 4), ["a", "b"]);
+    fn scrolling_up_offers_a_jump_to_the_latest_message() {
+        let mut app = App::new("m".into(), "s".into());
+        for i in 0..40 {
+            app.apply_event(UiEvent::Notice {
+                message: format!("line {i}"),
+            });
+        }
+        // 10 rows, 3 of them the composer: 7 show the conversation, a page is 5.
+        screen(&app, 40, 10);
+        app.on_key(key(KeyCode::PageUp));
+        assert_eq!(app.scroll, 5);
+        let s = screen(&app, 40, 10);
+        assert!(s.contains("↓ 5 more lines · Ctrl+End"), "{s}");
+        assert!(!s.contains("line 39"), "{s}");
+
+        // Paging stops at the top, so one page down leaves it at once.
+        for _ in 0..20 {
+            app.on_key(key(KeyCode::PageUp));
+        }
+        assert_eq!(app.scroll, 33);
+        app.on_key(key(KeyCode::PageDown));
+        assert_eq!(app.scroll, 28);
+
+        app.on_key(KeyEvent {
+            modifiers: KeyModifiers::CONTROL,
+            ..key(KeyCode::End)
+        });
+        assert_eq!(app.scroll, 0);
+        let s = screen(&app, 40, 10);
+        assert!(s.contains("line 39") && !s.contains("more lines"), "{s}");
+    }
+
+    #[test]
+    fn end_moves_the_cursor_when_there_is_text() {
+        let mut app = App::new("m".into(), "s".into());
+        app.scroll = 4;
+        type_str(&mut app, "abc");
+        app.on_key(key(KeyCode::Home));
+        app.on_key(key(KeyCode::End));
+        assert_eq!((app.cursor, app.scroll), (3, 4));
+    }
+
+    #[test]
+    fn usage_feeds_the_sidebar() {
+        let mut app = App::new("anthropic/x".into(), "abcd1234".into());
+        app.mcp = vec!["linear".into()];
+        app.skills = vec!["rust".into(), "shell".into()];
+        app.push_user("hi".into());
+        app.apply_event(usage(100, 20_000, 15_000, 2000));
+        app.apply_event(usage(300, 30_000, 20_000, 3000));
+        assert_eq!(app.stats.speeds, [50.0, 100.0]);
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("● Working"), "{s}");
+        assert!(s.contains("15%  30.0k/200k"), "{s}");
+        assert!(s.contains("100.0 tok/s"), "{s}");
+        assert!(s.contains("avg 75.0 · peak 100 · out 400"), "{s}");
+        // 35k of the 49.6k input tokens came from the cache.
+        assert!(s.contains("70.6% hit"), "{s}");
+        assert!(s.contains("read 35.0k  write 0  new 14.6k"), "{s}");
+        assert!(s.contains("MCP · 1") && s.contains("○ linear"), "{s}");
+        assert!(s.contains("Skills · 2") && s.contains("○ shell"), "{s}");
+
+        // A narrow terminal has no sidebar. The frame shows the context use.
+        let s = screen(&app, 70, 30);
+        assert!(!s.contains("CONTEXT"), "{s}");
+        assert!(s.contains("abcd1234 · 15%"), "{s}");
+
+        app.show_sidebar = false;
+        assert!(!screen(&app, 120, 30).contains("CONTEXT"));
+    }
+
+    #[test]
+    fn a_new_session_resets_the_token_counts() {
+        let mut app = App::new("m".into(), "s".into());
+        app.apply_event(usage(100, 20_000, 0, 1000));
+        app.apply_event(UiEvent::Notice {
+            message: "session: ffff0000".into(),
+        });
+        assert_eq!(app.stats, Stats::default());
+        assert_eq!(app.session, "ffff0000");
+    }
+
+    #[test]
+    fn themes_switch_by_name() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("hi".into());
+        let user_color = |app: &App| {
+            let mut t = Terminal::new(TestBackend::new(40, 8)).unwrap();
+            t.draw(|f| draw(f, app)).unwrap();
+            t.backend().buffer()[(0, 0)].fg
+        };
+        assert_eq!(user_color(&app), Theme::default().user);
+        app.set_theme(Some("tokyo-night"));
+        assert_eq!(app.theme.name, "tokyo-night");
+        assert_eq!(user_color(&app), app.theme.user);
+
+        app.set_theme(Some("nope"));
+        assert_eq!(app.theme.name, "tokyo-night");
+        assert!(
+            matches!(app.items.last(), Some(Item::Notice(m)) if m.contains("unknown theme: nope"))
+        );
+        app.set_theme(None);
+        assert!(
+            matches!(app.items.last(), Some(Item::Notice(m)) if m.contains("catppuccin-mocha"))
+        );
+    }
+
+    #[test]
+    fn streamed_text_updates_the_cached_rows() {
+        let mut app = App::new("m".into(), "s".into());
+        app.apply_event(UiEvent::Text { text: "one".into() });
+        assert!(screen(&app, 40, 8).contains("one"));
+        app.apply_event(UiEvent::Text {
+            text: " two".into(),
+        });
+        assert!(screen(&app, 40, 8).contains("one two"));
+        // A new width lays the rows out again.
+        assert!(screen(&app, 5, 8).contains("one  \ntwo"));
+    }
+
+    #[test]
+    fn git_branch_reads_head() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(git_branch(d.path()), None);
+        std::fs::create_dir_all(d.path().join(".git")).unwrap();
+        std::fs::write(d.path().join(".git/HEAD"), "ref: refs/heads/feat/x\n").unwrap();
+        let sub = d.path().join("a/b");
+        std::fs::create_dir_all(&sub).unwrap();
+        assert_eq!(git_branch(&sub).as_deref(), Some("feat/x"));
+        std::fs::write(d.path().join(".git/HEAD"), "0123456789abcdef\n").unwrap();
+        assert_eq!(git_branch(&sub).as_deref(), Some("0123456"));
+        // A worktree: `.git` is a file.
+        let wt = d.path().join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::create_dir_all(d.path().join("real")).unwrap();
+        std::fs::write(d.path().join("real/HEAD"), "ref: refs/heads/side\n").unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: ../real\n").unwrap();
+        assert_eq!(git_branch(&wt).as_deref(), Some("side"));
     }
 }
 
@@ -826,21 +1771,85 @@ mod layout_dump {
     #[ignore = "visual inspection aid"]
     fn print_screen() {
         let mut app = App::new("anthropic/claude-opus-5-5".into(), "a418a51d".into());
+        app.project = "buu".into();
+        app.branch = Some("main".into());
+        app.mcp = vec!["linear".into(), "context7".into()];
+        app.skills = vec![
+            "rust-skills".into(),
+            "shell-script-pro".into(),
+            "git-workflow".into(),
+        ];
         app.push_user("fix the failing test in src/lib.rs".into());
-        app.apply_event(UiEvent::Text { text: "I'll look at the test first.\n\n## Plan\n1. read the file\n2. fix `add`\n\n```rust\npub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n```\n".into() });
+        app.apply_event(UiEvent::Text { text: "I'll look at the test first, then read `src/lib.rs` and fix **add**.\n\n## Plan\n1. read the file\n2. fix `add`\n\n> [!NOTE]\n> The docs live at [the site](https://example.com/docs).\n\n```rust\npub fn add(a: i32, b: i32) -> i32 {\n    a + b // sum\n}\n```\n".into() });
+        let end =
+            |app: &mut App, id: &str, name: &str, ok: bool, output: &str, diff: Option<&str>| {
+                app.apply_event(UiEvent::ToolEnd {
+                    id: id.into(),
+                    name: name.into(),
+                    ok,
+                    output: output.into(),
+                    diff: diff.map(str::to_owned),
+                    parent: None,
+                });
+            };
         app.apply_event(UiEvent::ToolStart {
             id: "1".into(),
             name: "shell".into(),
             input: r#"{"command":"cargo test"}"#.into(),
+            parent: None,
         });
-        app.apply_event(UiEvent::ToolEnd { id: "1".into(), name: "shell".into(), ok: false, output: "running 1 test\ntest adds ... FAILED\n\nfailures:\n  left: -1\n  right: 5\n\ntest result: FAILED\nextra line".into() });
+        end(
+            &mut app,
+            "1",
+            "shell",
+            false,
+            "running 1 test\ntest adds ... FAILED\n\nfailures:\n  left: -1\n  right: 5\n\ntest result: FAILED\nextra line",
+            None,
+        );
         app.apply_event(UiEvent::ToolStart {
             id: "2".into(),
             name: "edit".into(),
             input: r#"{"path":"/work/src/lib.rs"}"#.into(),
+            parent: None,
         });
-        app.approval = Some("Approve \"edit\"?\n  Input: {\"path\":\"/work/src/lib.rs\",\"old_str\":\"a - b\",\"new_str\":\"a + b\"}".into());
-        for (w, h) in [(80u16, 24u16), (50, 16)] {
+        end(
+            &mut app,
+            "2",
+            "edit",
+            true,
+            "ok",
+            Some(
+                "@@ -1,5 +1,5 @@\n /// Adds two numbers.\n pub fn add(a: i32, b: i32) -> i32 {\n-    a - b\n+    a + b // \"sum\"\n }\n \n",
+            ),
+        );
+        app.apply_event(UiEvent::ToolStart {
+            id: "3".into(),
+            name: "shell".into(),
+            input: r#"{"command":"cargo test"}"#.into(),
+            parent: None,
+        });
+        app.apply_event(UiEvent::Usage {
+            input: 2400,
+            output: 310,
+            cache_read: 24_000,
+            cache_write: 900,
+            total: 27_610,
+            context_window: Some(200_000),
+            ms: 4100,
+        });
+        app.apply_event(UiEvent::Usage {
+            input: 900,
+            output: 520,
+            cache_read: 27_000,
+            cache_write: 300,
+            total: 28_720,
+            context_window: Some(200_000),
+            ms: 5200,
+        });
+        if let Ok(name) = std::env::var("BUU_THEME") {
+            app.set_theme(Some(&name));
+        }
+        for (w, h) in [(120u16, 40u16), (80, 30), (50, 16)] {
             let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
             t.draw(|f| draw(f, &app)).unwrap();
             let buf = t.backend().buffer().clone();

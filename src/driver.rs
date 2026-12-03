@@ -3,26 +3,37 @@
 //! Front ends (print, JSON, TUI, RPC) only see `UiEvent`, so Strands types stay
 //! behind this module.
 
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use futures::StreamExt;
 use serde::Serialize;
+use strands::agent::LocalAgent;
+use strands::hooks::{AfterToolCallEvent, BeforeToolCallEvent};
+use strands::plugins::Plugin;
+use strands::vended_interventions::cedar::{CedarAuthorization, CedarAuthorizationConfig};
 use strands::vended_interventions::hitl::{
     HumanInTheLoop, HumanInTheLoopAsk, HumanInTheLoopConfig,
 };
 use strands::vended_plugins::skills::SkillSource;
-use strands::{AgentStreamEvent, ModelSource, SystemPrompt, ToolResultStatus};
+use strands::{
+    AgentStreamEvent, AggregatedEvent, ContentBlock, Message, ModelRequest, ModelSource,
+    ModelStreamEvent, Role, StopReason, SystemPrompt, ToolResultStatus,
+};
 use strands_harness::{
-    BuiltinToolName, HarnessAgentOptions, InterventionValue, McpServersOption, SessionOption,
-    SkillsOption, create_harness,
+    BuiltinToolName, HarnessAgentOptions, InterventionValue, InterventionsOption, McpServersOption,
+    SessionOption, SkillsOption, create_harness,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::extension::Extension;
 
-/// Short, pi-style system prompt. `AGENTS.md` and the environment block are
-/// added by the harness's `environment` plugin before each user turn.
+/// Short, pi-style system prompt. The harness's `environment` plugin adds the
+/// environment block and the `AGENTS.md` of the working directory before each
+/// user turn. `DriverOptions::parent_instructions` adds the files above it.
 pub const SYSTEM_PROMPT: &str = "\
 You are an expert coding assistant working in the user's project directory.
 Tools: read (view files), write (create or overwrite files), edit (exact text \
@@ -34,8 +45,25 @@ Rules:
 - Be concise. Show file paths plainly.
 - Run the project's tests or build after a change when it is cheap to do so.";
 
-/// Tools that never need approval.
-const READ_ONLY_TOOLS: &[&str] = &["read"];
+/// Tools that never need approval. `subagent` and `programmatic_tool_caller` only
+/// start other tool calls, and each of those goes through the approval itself.
+const NO_APPROVAL_TOOLS: &[&str] = &["read", SUBAGENT_TOOL, MONTY_TOOL];
+
+const SUBAGENT_TOOL: &str = "subagent";
+const MONTY_TOOL: &str = "programmatic_tool_caller";
+
+/// Added to the system prompt when the `subagent` tool is on.
+const SUBAGENT_PROMPT: &str = "\
+- subagent (hand a self-contained task to a helper agent with its own context). It \
+runs in the background and its answer arrives later. Use it for broad searches and \
+for independent pieces of work, and give it everything it needs: it does not see \
+this conversation.";
+
+/// Added to the system prompt when the `programmatic_tool_caller` tool is on.
+const MONTY_PROMPT: &str = "\
+- programmatic_tool_caller (run Python that calls the other tools as async functions). \
+Use it to chain, loop over or filter many tool calls in one step. Only what the code \
+prints comes back.";
 
 /// An event a front end renders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -48,6 +76,10 @@ pub enum UiEvent {
         id: String,
         name: String,
         input: String,
+        /// The call this one runs inside: the `subagent` call of the helper agent
+        /// that made it, or the `programmatic_tool_caller` call whose code made it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
     },
     /// A tool call finished.
     ToolEnd {
@@ -55,6 +87,26 @@ pub enum UiEvent {
         name: String,
         ok: bool,
         output: String,
+        /// Unified diff of the file a successful `write` or `edit` changed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        diff: Option<String>,
+        /// As in `ToolStart`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+    },
+    /// Token counts of one model call, as the provider reports them.
+    Usage {
+        /// Input tokens that did not come from the prompt cache.
+        input: u64,
+        output: u64,
+        cache_read: u64,
+        cache_write: u64,
+        /// Every token of the call. After the call, the context holds this many.
+        total: u64,
+        /// The model's context window, when the SDK knows it.
+        context_window: Option<u64>,
+        /// Wall time of the model call in milliseconds.
+        ms: u64,
     },
     /// The run ended; `stop_reason` is the model's stop reason.
     Done { stop_reason: String },
@@ -114,10 +166,22 @@ pub struct DriverOptions {
     pub mcp_servers: Option<PathBuf>,
     /// Extra skill directories.
     pub skill_dirs: Vec<PathBuf>,
+    /// Project instructions from the directories above the working directory
+    /// (see `instructions::render`). They go into the system prompt.
+    pub parent_instructions: Option<String>,
     /// Extra system prompt text.
     pub instructions: Option<String>,
     /// Approval policy.
     pub approval: Approval,
+    /// Cedar policy file. Each tool call must be permitted by it. With
+    /// `Approval::Ask` the user is still asked about the calls it permits. With
+    /// `Approval::Deny` the policy alone decides, in place of the blanket denial.
+    pub policy: Option<PathBuf>,
+    /// Offer the `subagent` tool: the model hands a task to a helper agent.
+    pub subagent: bool,
+    /// Offer the `programmatic_tool_caller` tool: the model runs Python (in the
+    /// Monty interpreter) that calls the other tools.
+    pub monty: bool,
     /// Compiled-in extensions.
     pub extensions: Vec<Arc<dyn Extension>>,
 }
@@ -128,6 +192,282 @@ pub struct AgentDriver {
     cancel: Arc<Notify>,
     opts: DriverOptions,
     session_id: String,
+    activity: Arc<Activity>,
+}
+
+/// User prompts whose turns `/compact` keeps word for word: the latest prompt,
+/// often a correction, and the one before it.
+const KEEP_RECENT_TURNS: usize = 2;
+
+/// Messages `/compact` keeps when the whole conversation is one long turn.
+const KEEP_RECENT_MESSAGES: usize = 10;
+
+/// What `/compact` asks the model, after the messages to summarize.
+const COMPACT_INSTRUCTIONS: &str = "\
+Do not act on anything above and do not call tools. Write a summary of the \
+conversation so far. Another assistant continues the work from your summary alone, \
+without the messages above. Include:
+- what the user asked for, with each correction or preference in the user's own words
+- what was done: files read, created or changed (with paths), and commands run
+- exact error messages and test failures that are not fixed yet
+- decisions made and the reasons for them
+- what remains to do
+Be specific and complete. Do not add a greeting or a closing remark.";
+
+fn is_tool_result(m: &Message) -> bool {
+    m.content
+        .iter()
+        .any(|b| matches!(b, ContentBlock::ToolResult(_)))
+}
+
+/// Where `/compact` cuts: the messages before the index are summarized and the
+/// rest are kept. The kept part starts at a user prompt when it can. It never
+/// starts with a tool result, so each kept tool call has its result.
+fn compact_split(messages: &[Message]) -> usize {
+    let prompts: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.role == Role::User && !is_tool_result(m))
+        .map(|(i, _)| i)
+        .collect();
+    match prompts.len() {
+        n if n > KEEP_RECENT_TURNS => prompts[n - KEEP_RECENT_TURNS],
+        // Few prompts: keep the latest one and its turn.
+        n if n >= 2 => prompts[n - 1],
+        // One long turn: keep its last messages.
+        _ => {
+            let mut split = messages.len().saturating_sub(KEEP_RECENT_MESSAGES);
+            while split > 0 && is_tool_result(&messages[split]) {
+                split -= 1;
+            }
+            split
+        }
+    }
+}
+
+/// Largest file that gets a diff, in bytes.
+const MAX_DIFF_FILE: u64 = 512 * 1024;
+
+/// Largest diff kept for display, in bytes.
+const MAX_DIFF_BYTES: usize = 64 * 1024;
+
+/// What the hooks of `ActivityPlugin` share with the driver.
+#[derive(Default)]
+struct Activity {
+    /// Where the hooks send events during a run. `None` between runs.
+    tx: Mutex<Option<mpsc::UnboundedSender<UiEvent>>>,
+    /// File contents from before a `write` or `edit` call, keyed by tool-use id.
+    snapshots: Mutex<HashMap<String, String>>,
+    /// `subagent` calls whose helper agent has not been built yet, oldest first.
+    pending: Mutex<VecDeque<String>>,
+}
+
+impl Activity {
+    fn send(&self, ev: UiEvent) {
+        if let Some(tx) = &*self.tx.lock().unwrap_or_else(PoisonError::into_inner) {
+            let _ = tx.send(ev);
+        }
+    }
+
+    /// Starts a run: events go to `tx`, and leftovers of a cancelled run are dropped.
+    fn begin(&self, tx: mpsc::UnboundedSender<UiEvent>) {
+        *self.tx.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        self.snapshots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    fn end(&self) {
+        *self.tx.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// The call that a Monty program made `id` from. The SDK names such a call
+/// `<id of the program's call>:call:<n>`.
+fn monty_parent(id: &str) -> Option<&str> {
+    id.rsplit_once(":call:").map(|(outer, _)| outer)
+}
+
+/// Reports tool calls from hooks. The agent stream does not show every call:
+///
+/// - A helper agent that `subagent` starts has its own stream. Its calls reach
+///   the user only through the hooks that it inherits from its parent.
+/// - A Monty program calls tools inside one tool call of the stream.
+/// - `subagent` runs in the background. The stream shows its start and never its end.
+///
+/// So every call's end comes from here, and so does the start of a call that is
+/// nested in another. The start of a top-level call of the main agent comes from
+/// the stream, which keeps it in order with the text around it.
+///
+/// A hook also records a file's content before `write` or `edit` changes it. The
+/// stream queues its records, so reading the file when a record arrives is too late.
+struct ActivityPlugin {
+    shared: Arc<Activity>,
+    /// Agents set up so far. The first is the main agent, the others are helpers.
+    agents: AtomicUsize,
+}
+
+#[strands::async_trait]
+impl Plugin for ActivityPlugin {
+    fn name(&self) -> &str {
+        "buu:activity"
+    }
+
+    async fn init_agent(&self, agent: &mut LocalAgent) -> strands::Result<()> {
+        let is_helper = self.agents.fetch_add(1, Ordering::SeqCst) > 0;
+        let scope = Scope {
+            is_helper,
+            // The helper belongs to the oldest `subagent` call that waits for one.
+            helper_of: is_helper
+                .then(|| {
+                    self.shared
+                        .pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .pop_front()
+                })
+                .flatten(),
+        };
+
+        let shared = self.shared.clone();
+        let sc = scope.clone();
+        agent.add_hook(move |event: &mut BeforeToolCallEvent| {
+            let tu = event.tool_use();
+            if matches!(tu.name.as_str(), "write" | "edit")
+                && let Some(before) = tu
+                    .input
+                    .get("path")
+                    .and_then(|p| p.as_str())
+                    .and_then(snapshot)
+            {
+                shared
+                    .snapshots
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(tu.tool_use_id.clone(), before);
+            }
+            if tu.name == SUBAGENT_TOOL {
+                shared
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push_back(tu.tool_use_id.clone());
+            }
+            if sc.nested(&tu.tool_use_id) {
+                shared.send(UiEvent::ToolStart {
+                    id: tu.tool_use_id.clone(),
+                    name: tu.name.clone(),
+                    input: display_input(tu),
+                    parent: sc.parent(&tu.tool_use_id),
+                });
+            }
+        });
+
+        let shared = self.shared.clone();
+        agent.add_hook(move |event: &mut AfterToolCallEvent| {
+            let tu = event.tool_use();
+            let result = event.result();
+            let ok = matches!(result.status, ToolResultStatus::Success) && event.error().is_none();
+            let before = shared
+                .snapshots
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&tu.tool_use_id);
+            let diff = before
+                .filter(|_| ok)
+                .and_then(|b| tool_diff(&tu.name, &tu.input, &b));
+            // `shell` succeeds as a tool call whenever the command ran. For the
+            // user, a command that exits non-zero has failed.
+            let (ok, output) = match shell_result(&tu.name, &result.content) {
+                Some((text, code)) => (ok && code == 0, text),
+                None => (ok, preview(&result.content)),
+            };
+            if tu.name == SUBAGENT_TOOL {
+                // A call that ended before its helper was built leaves nothing waiting.
+                shared
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .retain(|id| *id != tu.tool_use_id);
+            }
+            shared.send(UiEvent::ToolEnd {
+                id: tu.tool_use_id.clone(),
+                name: tu.name.clone(),
+                ok,
+                output: clip_middle(&output, MAX_OUTPUT_CHARS, TAIL_CHARS),
+                diff,
+                parent: scope.parent(&tu.tool_use_id),
+            });
+        });
+        Ok(())
+    }
+}
+
+/// Where an agent's tool calls belong.
+#[derive(Clone)]
+struct Scope {
+    /// False for the main agent.
+    is_helper: bool,
+    /// For a helper, the `subagent` call that started it, when that is known.
+    helper_of: Option<String>,
+}
+
+impl Scope {
+    /// The call that the call `id` runs inside, if any.
+    fn parent(&self, id: &str) -> Option<String> {
+        monty_parent(id)
+            .map(str::to_owned)
+            .or_else(|| self.helper_of.clone())
+    }
+
+    /// True when the agent stream of the main agent does not show the call `id`.
+    fn nested(&self, id: &str) -> bool {
+        self.is_helper || monty_parent(id).is_some()
+    }
+}
+
+/// The content of the file at `path` before a tool changes it. A file that does
+/// not exist yet is empty: everything is an addition. `None` for a file that
+/// is too large or is not text.
+fn snapshot(path: &str) -> Option<String> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() <= MAX_DIFF_FILE => std::fs::read_to_string(path).ok(),
+        Ok(_) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+    }
+}
+
+/// The unified diff a successful `write` or `edit` made, from the content before
+/// the call and the tool input.
+fn tool_diff(name: &str, input: &serde_json::Value, before: &str) -> Option<String> {
+    let field = |k: &str| input.get(k).and_then(|v| v.as_str());
+    let after = match name {
+        "write" => field("content")?.to_owned(),
+        "edit" => before.replacen(field("old_str")?, field("new_str")?, 1),
+        _ => return None,
+    };
+    if after == before || after.len() as u64 > MAX_DIFF_FILE {
+        return None;
+    }
+    let mut diff = similar::TextDiff::from_lines(before, after.as_str())
+        .unified_diff()
+        .context_radius(3)
+        .missing_newline_hint(false)
+        .to_string();
+    if diff.len() > MAX_DIFF_BYTES {
+        let mut cut = MAX_DIFF_BYTES;
+        while !diff.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        diff.truncate(diff[..cut].rfind('\n').map_or(cut, |i| i + 1));
+    }
+    Some(diff)
 }
 
 /// A fresh 8-hex session id.
@@ -147,12 +487,14 @@ impl AgentDriver {
     pub async fn new(mut opts: DriverOptions) -> strands::Result<Self> {
         let session_id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(session_id.clone());
-        let agent = build_agent(&opts, &session_id).await?;
+        let activity = Arc::new(Activity::default());
+        let agent = build_agent(&opts, &session_id, &activity).await?;
         Ok(Self {
             agent,
             cancel: Arc::new(Notify::new()),
             opts,
             session_id,
+            activity,
         })
     }
 
@@ -182,26 +524,97 @@ impl AgentDriver {
             .await
     }
 
-    /// Replaces the conversation history with a model-written summary, to free
-    /// context. Returns a one-line report. The summary is saved with the session
-    /// on the next turn.
+    /// Frees context: replaces the older part of the conversation with a summary
+    /// that the model writes, and keeps the recent turns word for word. Returns a
+    /// one-line report. A summary that fails, is empty, or is cut off changes
+    /// nothing. The new history is saved with the session on the next turn.
     pub async fn compact(&mut self) -> strands::Result<String> {
         let messages = self.agent.messages().to_vec();
-        if messages.len() < 4 {
+        let split = compact_split(&messages);
+        if split < 2 {
             return Ok("nothing to compact yet".into());
         }
-        let model = self.agent.model().clone();
-        let result = model
-            .summarize(messages.clone(), strands::SummarizeOptions::default())
-            .await?;
-        let Some(block) = result.content.into_iter().next() else {
-            return Err(strands::Error::other("the model wrote no summary"));
-        };
-        *self.agent.messages_mut() = vec![strands::Message::new(strands::Role::User, vec![block])];
+        let summary = self.summarize(&messages[..split]).await?;
+
+        let summary = ContentBlock::Summary(strands::SummaryBlock::new(summary));
+        let mut kept = messages[split..].to_vec();
+        match kept.first_mut() {
+            // Two user messages in a row break the turn order that providers expect,
+            // so the summary opens the kept prompt.
+            Some(first) if first.role == Role::User => {
+                let mut content = vec![summary];
+                content.extend(first.content.iter().cloned());
+                *first = Message::new(Role::User, content);
+            }
+            _ => kept.insert(0, Message::new(Role::User, vec![summary])),
+        }
+        *self.agent.messages_mut() = kept;
         Ok(format!(
-            "compacted {} messages into a summary",
-            messages.len()
+            "compacted {split} messages into a summary and kept the last {}",
+            messages.len() - split
         ))
+    }
+
+    /// Asks the model for a summary of `older`. The request has the agent's system
+    /// prompt and tools, as a normal turn does: providers reject tool calls in the
+    /// history when the request names no tools, and the shared prefix can come
+    /// from the prompt cache.
+    async fn summarize(&self, older: &[Message]) -> strands::Result<String> {
+        let mut messages = older.to_vec();
+        messages.push(Message::new(
+            Role::User,
+            vec![ContentBlock::Text(strands::TextBlock::new(
+                COMPACT_INSTRUCTIONS,
+            ))],
+        ));
+        let request = ModelRequest {
+            messages,
+            system_prompt: self.agent.system_prompt().cloned(),
+            tool_specs: self.agent.tool_registry().tool_specs(),
+            ..ModelRequest::default()
+        };
+
+        let failed =
+            |why: String| strands::Error::other(format!("{why}; the history is unchanged"));
+        let mut stream = self.agent.model().stream_aggregated(request);
+        let mut done = None;
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(AggregatedEvent::Done(result)) => {
+                    done = Some(result);
+                    break;
+                }
+                Ok(_) => {}
+                Err(strands::Error::MaxTokens(_)) => {
+                    return Err(failed("the summary was cut off at the output limit".into()));
+                }
+                Err(e) => return Err(failed(format!("the summary failed ({e})"))),
+            }
+        }
+        let Some(result) = done else {
+            return Err(failed("the model wrote no summary".into()));
+        };
+        if !matches!(
+            result.stop_reason,
+            StopReason::EndTurn | StopReason::StopSequence
+        ) {
+            return Err(failed(format!(
+                "the summary did not finish (stop reason {})",
+                result.stop_reason
+            )));
+        }
+        let text = result
+            .message
+            .content
+            .iter()
+            .filter_map(ContentBlock::as_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(failed("the model wrote no summary".into()));
+        }
+        Ok(text.to_owned())
     }
 
     /// Branches the current session: copies its saved state to a new id and
@@ -236,7 +649,7 @@ impl AgentDriver {
         edit(&mut opts);
         let id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(id.clone());
-        let agent = build_agent(&opts, &id).await?;
+        let agent = build_agent(&opts, &id, &self.activity).await?;
         let old = std::mem::replace(&mut self.agent, agent);
         let mut old = old;
         old.shutdown().await?;
@@ -252,10 +665,17 @@ impl AgentDriver {
         // A cancel sent while idle leaves a stored permit; drop it so it
         // cannot cancel this run.
         let _ = futures::FutureExt::now_or_never(cancel.notified());
+        let (hook_tx, mut hook_rx) = mpsc::unbounded_channel();
+        self.activity.begin(hook_tx);
+        let context_window = self.agent.model().model_info().limits.context_window;
+        let mut call_started = Instant::now();
         let terminal = {
             let mut stream = self.agent.stream(prompt);
             loop {
+                // In this order: the stream gives every record it has before a hook
+                // event is read, so the start of a call arrives before its end.
                 tokio::select! {
+                    biased;
                     () = cancel.notified() => break UiEvent::Cancelled,
                     next = stream.next() => match next {
                         None => break UiEvent::Done { stop_reason: "end".into() },
@@ -264,14 +684,25 @@ impl AgentDriver {
                             if let AgentStreamEvent::AgentResult(r) = &ev {
                                 break UiEvent::Done { stop_reason: format!("{:?}", r.stop_reason()) };
                             }
-                            if let Some(ui) = map_event(&ev) {
+                            if matches!(ev, AgentStreamEvent::BeforeModelCall(_)) {
+                                call_started = Instant::now();
+                            }
+                            let ms = call_started.elapsed().as_millis() as u64;
+                            if let Some(ui) = map_event(&ev, context_window, ms) {
                                 let _ = tx.send(ui);
                             }
                         }
                     },
+                    Some(ui) = hook_rx.recv() => {
+                        let _ = tx.send(ui);
+                    }
                 }
             }
         };
+        self.activity.end();
+        while let Ok(ui) = hook_rx.try_recv() {
+            let _ = tx.send(ui);
+        }
         let _ = tx.send(terminal);
     }
 
@@ -281,12 +712,30 @@ impl AgentDriver {
     }
 }
 
-async fn build_agent(opts: &DriverOptions, session_id: &str) -> strands::Result<strands::Agent> {
+async fn build_agent(
+    opts: &DriverOptions,
+    session_id: &str,
+    activity: &Arc<Activity>,
+) -> strands::Result<strands::Agent> {
     let cwd = std::env::current_dir()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
     let mut prompt = format!("{SYSTEM_PROMPT}\n\nWorking directory: {cwd}");
-    if let Some(extra) = &opts.instructions {
+    let more_tools: Vec<&str> = [
+        opts.subagent.then_some(SUBAGENT_PROMPT),
+        opts.monty.then_some(MONTY_PROMPT),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !more_tools.is_empty() {
+        prompt.push_str("\n\nMore tools:\n");
+        prompt.push_str(&more_tools.join("\n"));
+    }
+    for extra in [&opts.parent_instructions, &opts.instructions]
+        .into_iter()
+        .flatten()
+    {
         prompt.push_str("\n\n");
         prompt.push_str(extra);
     }
@@ -314,14 +763,24 @@ async fn build_agent(opts: &DriverOptions, session_id: &str) -> strands::Result<
                 .collect(),
         )
     };
-    let tools = [
+    let mut tools = vec![
         BuiltinToolName::Shell,
         BuiltinToolName::Read,
         BuiltinToolName::Write,
         BuiltinToolName::Edit,
     ];
+    if opts.monty {
+        tools.push(BuiltinToolName::ProgrammaticToolCaller);
+    }
+    if opts.subagent {
+        tools.push(BuiltinToolName::Subagent);
+    }
     let ext_tools: Vec<_> = opts.extensions.iter().flat_map(|e| e.tools()).collect();
-    let ext_plugins: Vec<_> = opts.extensions.iter().flat_map(|e| e.plugins()).collect();
+    let mut ext_plugins: Vec<_> = opts.extensions.iter().flat_map(|e| e.plugins()).collect();
+    ext_plugins.push(Arc::new(ActivityPlugin {
+        shared: activity.clone(),
+        agents: AtomicUsize::new(0),
+    }));
 
     let b = HarnessAgentOptions::builder()
         .system_prompt(SystemPrompt::Text(prompt))
@@ -333,20 +792,39 @@ async fn build_agent(opts: &DriverOptions, session_id: &str) -> strands::Result<
         .tools(ext_tools)
         .plugins(ext_plugins)
         .maybe_mcp_servers(opts.mcp_servers.clone().map(McpServersOption::Path))
-        .maybe_interventions(intervention(&opts.approval))
+        .maybe_interventions(interventions(opts)?)
         .maybe_model(model);
     create_harness(b.build()).await
 }
 
-fn intervention(approval: &Approval) -> Option<strands_harness::InterventionsOption> {
-    let ask = match approval {
-        Approval::Off => return None,
-        Approval::Deny => {
-            HumanInTheLoopAsk::callback(|_prompt| async { Ok(Some(serde_json::json!("no"))) })
-        }
+/// The checks each tool call goes through: the Cedar policy, when there is one,
+/// then the approval.
+fn interventions(opts: &DriverOptions) -> strands::Result<Option<InterventionsOption>> {
+    let mut values: Vec<InterventionValue> = Vec::new();
+    if let Some(path) = &opts.policy {
+        let text = std::fs::read_to_string(path).map_err(|e| {
+            strands::Error::other(format!(
+                "cannot read the policy file {}: {e}",
+                path.display()
+            ))
+        })?;
+        let cedar = CedarAuthorization::new(CedarAuthorizationConfig {
+            policies: text,
+            ..Default::default()
+        })
+        .map_err(|e| strands::Error::other(format!("policy file {}: {e}", path.display())))?;
+        values.push(InterventionValue::handler(cedar));
+    }
+    let ask = match &opts.approval {
+        Approval::Off => None,
+        // Nobody can answer. The policy decides when there is one.
+        Approval::Deny if opts.policy.is_some() => None,
+        Approval::Deny => Some(HumanInTheLoopAsk::callback(|_prompt| async {
+            Ok(Some(serde_json::json!("no")))
+        })),
         Approval::Ask(tx) => {
             let tx = tx.clone();
-            HumanInTheLoopAsk::callback(move |prompt| {
+            Some(HumanInTheLoopAsk::callback(move |prompt| {
                 let tx = tx.clone();
                 async move {
                     let (reply, rx) = oneshot::channel();
@@ -357,40 +835,56 @@ fn intervention(approval: &Approval) -> Option<strands_harness::InterventionsOpt
                     };
                     Ok(Some(serde_json::json!(if answer { "yes" } else { "no" })))
                 }
-            })
+            }))
         }
     };
-    let cfg = HumanInTheLoopConfig::builder()
-        .allowed_tools(READ_ONLY_TOOLS.iter().map(|s| (*s).to_owned()).collect())
-        .ask(ask)
-        .build();
-    Some(InterventionValue::from(HumanInTheLoop::new(cfg)).into())
+    if let Some(ask) = ask {
+        let cfg = HumanInTheLoopConfig::builder()
+            .allowed_tools(NO_APPROVAL_TOOLS.iter().map(|s| (*s).to_owned()).collect())
+            .ask(ask)
+            .build();
+        values.push(InterventionValue::from(HumanInTheLoop::new(cfg)));
+    }
+    Ok((!values.is_empty()).then(|| values.into()))
 }
 
-fn map_event(ev: &AgentStreamEvent) -> Option<UiEvent> {
+fn map_event(ev: &AgentStreamEvent, context_window: Option<u64>, ms: u64) -> Option<UiEvent> {
     match ev {
         AgentStreamEvent::ModelStreamUpdate(u) => {
+            if let ModelStreamEvent::Metadata(m) = &u.event {
+                let usage = m.usage?;
+                return Some(UiEvent::Usage {
+                    input: usage.input_tokens,
+                    output: usage.output_tokens,
+                    cache_read: usage.cache_read_input_tokens.unwrap_or(0),
+                    cache_write: usage.cache_write_input_tokens.unwrap_or(0),
+                    total: usage.total_tokens,
+                    context_window,
+                    ms,
+                });
+            }
             u.text_delta().map(|t| UiEvent::Text { text: t.to_owned() })
         }
+        // The end of each call comes from `ActivityPlugin`.
         AgentStreamEvent::BeforeToolCall(c) => Some(UiEvent::ToolStart {
             id: c.tool_use.tool_use_id.clone(),
             name: c.tool_use.name.clone(),
             input: display_input(&c.tool_use),
-        }),
-        AgentStreamEvent::AfterToolCall(c) => Some(UiEvent::ToolEnd {
-            id: c.tool_use.tool_use_id.clone(),
-            name: c.tool_use.name.clone(),
-            ok: matches!(c.result.status, ToolResultStatus::Success) && c.error.is_none(),
-            output: preview(&c.result.content),
+            parent: None,
         }),
         _ => None,
     }
 }
 
-/// Longest tool output kept for display, in chars.
+/// Longest tool output kept for display, in chars. A longer one keeps its start
+/// and its end, with a line in between that says what was left out.
 const MAX_OUTPUT_CHARS: usize = 4000;
 
-/// Text of a tool result, truncated. Non-text content becomes a short label.
+/// Share of `MAX_OUTPUT_CHARS` kept from the end of a long output. A failed
+/// command says what went wrong in its last lines.
+const TAIL_CHARS: usize = 1500;
+
+/// Text of a tool result. Non-text content becomes a short label.
 fn preview(content: &[strands::ToolResultContent]) -> String {
     use strands::ToolResultContent as C;
     let mut out = String::new();
@@ -407,11 +901,81 @@ fn preview(content: &[strands::ToolResultContent]) -> String {
             _ => out.push_str("[other content]"),
         }
     }
-    if out.chars().count() > MAX_OUTPUT_CHARS {
-        out = out.chars().take(MAX_OUTPUT_CHARS).collect();
-        out.push('…');
-    }
     out
+}
+
+/// The text and the exit code of a `shell` result. The tool answers with a JSON
+/// object (`output`, `error`, `exit_code`). Shown as text, that is stdout, then
+/// stderr, then a line with the exit code when the command failed.
+fn shell_result(tool: &str, content: &[strands::ToolResultContent]) -> Option<(String, i64)> {
+    use strands::ToolResultContent as C;
+    if tool != "shell" {
+        return None;
+    }
+    let [part] = content else {
+        return None;
+    };
+    let parsed;
+    let v = match part {
+        C::Json(j) => &j.json,
+        C::Text(t) => {
+            parsed = serde_json::from_str::<serde_json::Value>(&t.text).ok()?;
+            &parsed
+        }
+        _ => return None,
+    };
+    let code = v.get("exit_code")?.as_i64()?;
+    let field = |k: &str| v.get(k).and_then(|s| s.as_str()).unwrap_or("");
+    let mut text = field("output").to_owned();
+    for more in [
+        field("error").to_owned(),
+        if code == 0 {
+            String::new()
+        } else {
+            format!("exit code {code}")
+        },
+    ] {
+        if more.is_empty() {
+            continue;
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&more);
+    }
+    Some((text.trim_end_matches('\n').to_owned(), code))
+}
+
+/// `text` cut to about `max` chars: the start, a marker line, and the last `tail`
+/// chars. Both cuts move to a line break when one is near, so no line is shown in part.
+fn clip_middle(text: &str, max: usize, tail: usize) -> String {
+    let total = text.chars().count();
+    if total <= max {
+        return text.to_owned();
+    }
+    let byte_at = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(b, _)| b);
+    let mut head_end = byte_at(max - tail);
+    let mut tail_start = byte_at(total - tail);
+    // Stop the head after its last whole line, and start the tail at a whole line.
+    // A break that would give up more than half of either part is not near enough.
+    if let Some(nl) = text[..head_end].rfind('\n')
+        && nl >= head_end / 2
+    {
+        head_end = nl;
+    }
+    if let Some(nl) = text[tail_start..].find('\n')
+        && nl <= (text.len() - tail_start) / 2
+    {
+        tail_start += nl + 1;
+    }
+    let middle = &text[head_end..tail_start];
+    let lines = middle.trim_matches('\n').lines().count().max(1);
+    format!(
+        "{}\n… {lines} lines omitted ({} characters) …\n{}",
+        &text[..head_end],
+        middle.chars().count(),
+        &text[tail_start..]
+    )
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
@@ -441,4 +1005,189 @@ fn display_input(tu: &strands::ToolUse) -> String {
         input["command"] = serde_json::Value::String(orig);
     }
     input.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use strands::hooks::ModelStreamUpdateEventData;
+    use strands::{ModelMetadataEvent, Usage};
+
+    #[test]
+    fn model_metadata_becomes_a_usage_event() {
+        let usage = Usage::new(10, 4, 5862).with_cache_read_input_tokens(5848);
+        let ev = AgentStreamEvent::ModelStreamUpdate(ModelStreamUpdateEventData::new(
+            ModelStreamEvent::Metadata(ModelMetadataEvent::new().with_usage(usage)),
+        ));
+        assert_eq!(
+            map_event(&ev, Some(200_000), 1500),
+            Some(UiEvent::Usage {
+                input: 10,
+                output: 4,
+                cache_read: 5848,
+                cache_write: 0,
+                total: 5862,
+                context_window: Some(200_000),
+                ms: 1500,
+            })
+        );
+        // Metadata without usage gives no event.
+        let ev = AgentStreamEvent::ModelStreamUpdate(ModelStreamUpdateEventData::new(
+            ModelStreamEvent::Metadata(ModelMetadataEvent::new()),
+        ));
+        assert_eq!(map_event(&ev, None, 0), None);
+    }
+
+    #[test]
+    fn short_output_is_kept_whole() {
+        assert_eq!(clip_middle("a\nb", 10, 4), "a\nb");
+        assert_eq!(clip_middle("", 10, 4), "");
+    }
+
+    #[test]
+    fn long_output_keeps_its_start_and_its_end() {
+        let mut text: String = (1..=2000).map(|i| format!("line {i}\n")).collect();
+        text.push_str("error: the build failed");
+        let got = clip_middle(&text, MAX_OUTPUT_CHARS, TAIL_CHARS);
+        assert!(got.starts_with("line 1\nline 2\n"), "{got}");
+        assert!(got.ends_with("line 2000\nerror: the build failed"), "{got}");
+        assert!(
+            got.chars().count() <= MAX_OUTPUT_CHARS + 60,
+            "{}",
+            got.chars().count()
+        );
+        // Whole lines on both sides of the marker, and the line count is right.
+        let rows: Vec<&str> = got.lines().collect();
+        let at = rows
+            .iter()
+            .position(|l| l.starts_with('…'))
+            .expect("no marker");
+        let num = |l: &str| l.strip_prefix("line ").unwrap().parse::<usize>().unwrap();
+        let (before, after) = (num(rows[at - 1]), num(rows[at + 1]));
+        assert!(
+            rows[at].starts_with(&format!("… {} lines omitted (", after - before - 1)),
+            "{}",
+            rows[at]
+        );
+    }
+
+    #[test]
+    fn one_long_line_is_cut_inside_the_line() {
+        let text = "é".repeat(10_000);
+        let got = clip_middle(&text, 4000, 1500);
+        let rows: Vec<&str> = got.lines().collect();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].chars().count(), 2500);
+        assert_eq!(rows[1], "… 1 lines omitted (6000 characters) …");
+        assert_eq!(rows[2].chars().count(), 1500);
+    }
+
+    #[test]
+    fn shell_results_read_as_text_with_the_exit_code() {
+        use strands::ToolResultContent as C;
+        let json = |v: serde_json::Value| [C::Text(strands::TextBlock::new(v.to_string()))];
+        let failed =
+            json(serde_json::json!({"output": "a\nb\n", "error": "boom\n", "exit_code": 2}));
+        assert_eq!(
+            shell_result("shell", &failed),
+            Some(("a\nb\nboom\nexit code 2".to_owned(), 2))
+        );
+        let fine = json(serde_json::json!({"output": "a", "error": "", "exit_code": 0}));
+        assert_eq!(shell_result("shell", &fine), Some(("a".to_owned(), 0)));
+        // Other tools, and a blocked call whose result is plain text, are left alone.
+        assert_eq!(shell_result("read", &fine), None);
+        let blocked = [C::Text(strands::TextBlock::new("blocked by buu"))];
+        assert_eq!(shell_result("shell", &blocked), None);
+    }
+
+    #[test]
+    fn compaction_cuts_at_a_prompt_and_never_inside_a_tool_call() {
+        use strands::{ToolResultBlock, ToolUseBlock};
+        let user = |t: &str| {
+            Message::new(
+                Role::User,
+                vec![ContentBlock::Text(strands::TextBlock::new(t))],
+            )
+        };
+        let reply = |t: &str| {
+            Message::new(
+                Role::Assistant,
+                vec![ContentBlock::Text(strands::TextBlock::new(t))],
+            )
+        };
+        let call = |id: &str| {
+            Message::new(
+                Role::Assistant,
+                vec![ContentBlock::ToolUse(ToolUseBlock::new(
+                    "shell",
+                    id,
+                    serde_json::json!({}),
+                ))],
+            )
+        };
+        let result = |id: &str| {
+            Message::new(
+                Role::User,
+                vec![ContentBlock::ToolResult(ToolResultBlock::success(
+                    id,
+                    vec![],
+                ))],
+            )
+        };
+
+        // Four prompts: the last two turns stay.
+        let turns = [
+            user("a"),
+            reply("1"),
+            user("b"),
+            reply("2"),
+            user("c"),
+            call("t"),
+            result("t"),
+            reply("3"),
+            user("d"),
+            reply("4"),
+        ];
+        assert_eq!(compact_split(&turns), 4);
+        // Two prompts: the latest turn stays.
+        assert_eq!(compact_split(&turns[..4]), 2);
+        // One prompt and a short turn: nothing to cut.
+        assert_eq!(compact_split(&turns[..2]), 0);
+        assert_eq!(compact_split(&[]), 0);
+
+        // One long turn: the last 10 messages stay. The cut would land on a tool
+        // result, so it moves back to the call.
+        let mut long = vec![user("go")];
+        for i in 0..10 {
+            long.push(call(&format!("t{i}")));
+            long.push(result(&format!("t{i}")));
+        }
+        assert_eq!(long.len(), 21);
+        let split = compact_split(&long);
+        assert_eq!(split, 11);
+        assert!(!is_tool_result(&long[split]));
+        long.push(reply("done"));
+        assert_eq!(
+            compact_split(&long),
+            11,
+            "the cut at 12 is a result, so it moves back"
+        );
+    }
+
+    #[test]
+    fn tool_diffs_come_from_the_input_and_the_old_content() {
+        let before = "one\ntwo\nthree\n";
+        let edit = serde_json::json!({"path": "/f", "old_str": "two", "new_str": "2"});
+        assert_eq!(
+            tool_diff("edit", &edit, before).as_deref(),
+            Some("@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n")
+        );
+        let write = serde_json::json!({"path": "/f", "content": before});
+        assert_eq!(
+            tool_diff("write", &write, before),
+            None,
+            "no change, no diff"
+        );
+        assert_eq!(tool_diff("shell", &write, before), None);
+    }
 }

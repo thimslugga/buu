@@ -1,66 +1,22 @@
 # Proposed improvements for buu
 
-The plan marks phases 0 through 6 complete. Its next step still points to
-Phase 0. Update that section to name the outstanding Bedrock acceptance run
-and the check on a real terminal. After those checks, start with expandable
-tool output and a benchmark for terminal startup. [Plan status](PLAN.md#status)
+The plan marks phases 0 through 6 complete. A Bedrock acceptance run and a check
+with a live model on a real terminal are still open. [Plan status](PLAN.md#status)
 
-## Expand tool output in the terminal
+The first ideas on this list are built:
 
-The TUI shows the first six lines of a tool result. The driver keeps up to
-4,000 characters for display. A compiler error or failed assertion at the end
-of a long command can fall beyond either limit. [Terminal UI](../src/tui.rs)
-and [driver](../src/driver.rs).
+- Expandable tool output. Ctrl-O expands a tool call. A long output keeps its start
+  and its end, and a `shell` command that exits non-zero shows as failed with its last
+  line under the call.
+- A benchmark for terminal startup. `just bench-tui` times the first frame and the
+  first keystroke of the release binary in a pseudo-terminal. The plan holds the baseline.
+- Compaction that keeps recent turns. `/compact` summarizes the older turns and keeps
+  the last two prompts and what follows them. A failed or truncated summary leaves the history as it was.
+- Project instructions from parent directories. Inside a git repository, buu loads the
+  `AGENTS.md` files from the repository root down to the working directory.
 
-**Small change.** Add a key to expand and collapse the captured output. For a
-failed shell command, reserve space within the current character limit for
-the last lines and mark any omitted middle section. Test a failure on line
-seven and another whose error appears beyond character 4,000. In both cases
-the user can inspect the error without rerunning the command.
-
-## Measure time to first keystroke
-
-The startup test measures how long it takes to build the agent and finish
-a scripted turn. It sorts the samples before reporting the one labeled
-`first`. Capture the first run before sorting and keep the median for
-comparison. [Startup test](../tests/startup.rs)
-
-**Small benchmark.** Launch the release binary in a pseudo-terminal. Record
-the time to the first visible frame. Once terminal echo is off, type a short
-string and measure when it appears in the input box. Exit without sending
-the prompt. Report median and p95 for both timings with fresh and reused
-session directories. Establish a baseline on the same machine before setting
-a regression threshold.
-
-## Keep recent turns through manual compaction
-
-The explicit `/compact` command replaces the entire conversation with a
-summary. If the summary drops the user's latest correction or the exact text
-of a test failure, the next turn loses it. [Driver](../src/driver.rs)
-
-**Medium effort.** Summarize older turns and retain recent messages verbatim.
-Keep each tool call with its result. Check whether the pinned Strands
-`SummarizingConversationManager` can perform this split for the explicit
-command. Reject a failed or truncated summary before replacing any history.
-[Strands manager][manager]
-
-With a scripted model, compact a conversation and resume the session. Verify
-that the latest correction and the recent tool result are still present, with
-the result linked to its original call ID. A failed summary should leave the
-previous history intact. [Driver tests](../tests/driver.rs)
-
-## Load project instructions in nested directories
-
-Starting buu inside a crate loads the working directory's `AGENTS.md`.
-The plan also calls for parent instructions. A crate can have its own build
-rules and still depend on conventions set at the repository root.
-[Plan](PLAN.md#phase-1-core-agent-driver-2-3-days) and [harness findings](findings.md).
-
-**Small to medium effort.** Within Git, load instructions from the repository
-root down to the working directory. Account for the harness loading the local
-file. In a nested-crate test, verify that root rules appear before crate rules,
-each file appears once even through a symlink, and instructions from outside
-the repository stay out. Outside Git, load instructions from the working directory.
+The ideas that remain wait for a need: request identifiers in RPC when a client asks for
+them, and the ACP adapter after v1.
 
 ## Identify prompts in stdio RPC
 
@@ -96,9 +52,6 @@ the same session to check that it remains usable.
 
 ## Later milestones
 
-Schedule compaction and parent instructions after the terminal work. Defer
-a provider catalog, language bindings, and workflow automation until a concrete
+Defer a provider catalog, language bindings, and workflow automation until a concrete
 use case justifies maintaining them. buu already uses Strands for providers
 and exposes stdio RPC to other programs. [Project scope](PLAN.md#what-like-pi-means-here)
-
-[manager]: https://docs.rs/crate/strands/0.1.0/source/src/conversation_manager/summarizing_conversation_manager.rs

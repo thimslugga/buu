@@ -16,15 +16,19 @@ default:
 
 # ---- build -----------------------------------------------------------------
 
-# Debug build.
+# Optimized build (thin LTO, stripped): target/release/buu. The same as `just build-release`.
 [group('build')]
-build:
-    cargo build
+build: build-release
 
-# Optimized build (thin LTO, stripped).
+# Optimized build (thin LTO, stripped): target/release/buu.
 [group('build')]
-release:
+build-release:
     cargo build --release
+
+# Debug build: target/debug/buu.
+[group('build')]
+build-dev:
+    cargo build
 
 # Build a release binary for another Linux target in a container (needs cross and podman).
 [group('build')]
@@ -60,13 +64,18 @@ test:
 
 # Live acceptance check: fixes a seeded failing test (real API calls, needs a provider key).
 [group('test')]
-acceptance: build
+acceptance: build-dev
     scripts/acceptance.sh {{ bin }}
 
 # Time building an agent and one scripted run (release build).
 [group('test')]
 startup:
     cargo test --release --test startup -- --ignored --nocapture
+
+# Time the first frame and the first keystroke of the interactive UI (release build, no model call).
+[group('test')]
+bench-tui *args: build-release
+    scripts/bench_tui.py "$@" target/release/buu
 
 # ---- format ----------------------------------------------------------------
 

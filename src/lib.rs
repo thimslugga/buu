@@ -6,6 +6,7 @@ pub mod commands;
 pub mod config;
 pub mod driver;
 pub mod extension;
+pub mod instructions;
 pub mod modes;
 pub mod protect;
 pub mod sandbox;

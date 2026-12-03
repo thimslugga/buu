@@ -28,6 +28,17 @@ pub struct Config {
     pub sandbox_rw: Vec<PathBuf>,
     /// Cut the network inside the sandbox (no downloads, no `cargo fetch`).
     pub sandbox_offline: bool,
+    /// Cedar policy file. Every tool call must be permitted by it.
+    pub policy: Option<PathBuf>,
+    /// Offer the `subagent` tool. On by default.
+    pub subagent: Option<bool>,
+    /// Offer the `programmatic_tool_caller` tool, which runs Python in the Monty
+    /// interpreter. On by default.
+    pub monty: Option<bool>,
+    /// Colour theme of the interactive UI. `/theme` lists the names.
+    pub theme: Option<String>,
+    /// Show the sidebar in the interactive UI. On by default.
+    pub sidebar: Option<bool>,
 }
 
 impl Config {
@@ -59,6 +70,46 @@ pub fn config_path() -> Option<PathBuf> {
 /// Directory of prompt templates (`prompts/<name>.md`).
 pub fn prompts_dir() -> Option<PathBuf> {
     config_dir().map(|d| d.join("prompts"))
+}
+
+/// Names of the MCP servers in the JSON file at `path`: the keys of `mcpServers`,
+/// or of the top-level map.
+pub fn mcp_server_names(path: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Vec::new();
+    };
+    let map = v.get("mcpServers").unwrap_or(&v);
+    let mut names: Vec<String> = map
+        .as_object()
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// Names of the skills under `dirs`: each directory that holds a `SKILL.md`.
+pub fn skill_names(dirs: &[PathBuf]) -> Vec<String> {
+    let mut names = Vec::new();
+    for dir in dirs {
+        if dir.join("SKILL.md").is_file() {
+            names.extend(dir.file_name().map(|n| n.to_string_lossy().into_owned()));
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if e.path().join("SKILL.md").is_file() {
+                names.push(e.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {

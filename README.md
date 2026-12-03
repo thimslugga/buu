@@ -96,13 +96,33 @@ per tool, not per path.
 
 Enter sends. Ctrl-J inserts a newline. Esc or Ctrl-C cancels the run and drops
 queued messages. Messages typed while a run is going are queued. Up/Down move
-through history, PageUp/PageDown scroll, Ctrl-D quits.
+through history, PageUp/PageDown scroll, Ctrl-D quits. After you scroll up, Ctrl-End
+jumps back to the latest message.
+
+Tool calls that follow each other form a group. Each call shows its size and its
+duration. An `edit` or `write` shows the lines it added and removed, and the first 16
+lines of its diff. A failed call shows the last line of its output. Ctrl-O expands the
+diffs and the tool output, and collapses them again. A long output shows its first 24
+and its last 16 lines.
+
+The calls of a helper agent show under its `subagent` call, and the calls of a Monty
+program show under its `programmatic_tool_caller` call. Collapsed, the latest three show.
+
+The frame of the input box names the project, the git branch, the model and the
+session. A sidebar shows context use, output speed, cache hits, MCP servers and skills.
+It needs a terminal at least 90 columns wide, and `/sidebar` hides or shows it.
+
+`/theme` lists the themes and `/theme <name>` sets one: `default`, `catppuccin-latte`,
+`catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` or `tokyo-night`.
+`default` uses the 16 colours of the terminal. The others need 24-bit colour.
 
 `/model <provider/name>`, `/new`, `/fork`, `/resume <id>`, `/sessions`, `/help`, `/quit`.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or
 `--list-sessions --tree`) shows forks nested under their parents.
-`/compact` replaces the conversation history with a summary that the model writes.
+`/compact` frees context. The model writes a summary of the older turns, and the last
+two prompts and everything after them stay word for word, each tool call with its result.
+If the summary fails or is cut off, the history stays as it was.
 Any other `/name args` runs `~/.config/buu/prompts/<name>.md`, with `$ARGUMENTS`
 and `$1`..`$9` filled in.
 
@@ -121,9 +141,63 @@ protect = [".env", ".git", "~/.ssh"]             # never read, written or edited
 sandbox = false                                  # run shell commands in bubblewrap
 sandbox_rw = ["~/.cargo"]                        # extra writable paths in the sandbox
 sandbox_offline = false                          # true cuts the network in the sandbox
+policy = "~/.config/buu/policy.cedar"            # Cedar policy for tool calls, see below
+subagent = true                                  # false removes the subagent tool
+monty = true                                     # false removes programmatic_tool_caller
+theme = "catppuccin-mocha"                       # interactive UI colours, see /theme
+sidebar = true                                   # false hides the sidebar
 ```
 
-The harness loads an `AGENTS.md` in the working directory.
+buu loads the `AGENTS.md` of the working directory. Inside a git repository it also loads
+the `AGENTS.md` files of the directories above it, from the repository root down. A crate
+gets the rules of its repository as well as its own. The search stops at the
+repository root, and a link that leaves the repository is skipped. Where two files
+disagree, the model is told to follow the one nearer to the working directory.
+
+## Helper agents and Monty programs
+
+Besides `read`, `write`, `edit` and `shell`, the model has these tools:
+
+- `subagent` hands a task to a helper agent with its own context. The helper works in
+  the background while the main agent goes on, and its answer arrives as the result of
+  the call. The helper has the same tools as the main agent.
+- `programmatic_tool_caller` runs Python that the model writes, in the
+  [Monty](https://github.com/pydantic/monty) interpreter. The code calls the other tools
+  as functions, and only what it prints comes back. The interpreter has no file, network
+  or process access of its own.
+
+Approvals, protected paths, the shell sandbox and the Cedar policy apply to every call a
+helper or a program makes. buu doesn't ask before it starts a helper or a program.
+
+Monty runs inside the buu process unless a `monty` worker is on the `PATH` (or `MONTY_BIN`
+names one). A worker gives crash isolation and a hard memory limit. Install it with
+`cargo install monty-runtime --version 1.5.0 --locked`.
+
+Limits: the sidebar counts the tokens of the main agent only, not those of its helpers.
+When more than one helper starts at the same moment, a call can show under the wrong helper.
+
+## Cedar policy
+
+`--policy FILE` or `policy` in the config names a [Cedar](https://cedarpolicy.com) policy
+file. Each tool call is a request with the action `Action::"<tool name>"`, and the tool
+input is in `context.input`. A call runs only when a rule permits it. An example:
+
+```cedar
+permit(principal, action == Action::"read", resource);
+permit(principal, action == Action::"subagent", resource);
+permit(principal, action == Action::"shell", resource)
+when { context.input.command like "cargo *" };
+```
+
+The policy combines with approvals by mode:
+
+| Mode             | What happens to a call                                        |
+| ---------------- | ------------------------------------------------------------- |
+| Interactive, RPC | The policy filters, then buu asks you about what it permits   |
+| `--yolo`         | The policy alone decides                                      |
+| Print, JSON      | The policy alone decides, in place of the denial of all edits |
+
+buu stops at start-up when the file is missing or doesn't parse.
 
 ## RPC protocol
 
@@ -132,8 +206,21 @@ One JSON object per line.
 - **In:** `prompt` (`text`), `cancel`, `model` (`model`), `new_session`, `resume`
   (`id`), `fork`, `compact`, `approval` (`id`, `approve`), `shutdown`.
 - **Out:** `ready` (`session`), the events `text`, `tool_start`, `tool_end`,
-  `done`, `cancelled`, `error` and `notice`, and `approval_request` (`id`,
+  `usage`, `done`, `cancelled`, `error` and `notice`, and `approval_request` (`id`,
   `prompt`).
+
+The `output` of a `tool_end` holds at most about 4,000 characters. A longer output keeps
+its start and its end, with a line between them that counts what was left out. For
+`shell`, `output` is the text of stdout, then stderr, then `exit code N` when the command
+failed, and `ok` is false for a non-zero exit code.
+
+A `tool_start` or `tool_end` of a call made by a helper agent or by a Monty program has
+a `parent` field with the id of the `subagent` or `programmatic_tool_caller` call.
+
+A `tool_end` of a successful `write` or `edit` has a `diff` field with the unified diff
+of the file. `usage` reports the tokens of one model call: `input`, `output`,
+`cache_read`, `cache_write`, `total`, `context_window` and `ms`. `--json` prints the
+same events.
 
 A bad input line gets an `error` reply and the server keeps running.
 

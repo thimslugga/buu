@@ -61,7 +61,7 @@ templates. Features to match:
 | Model switching mid-session                                  | Model strings like `bedrock/...`, `anthropic/...`; `/model` command                               |
 | Auth and provider config                                     | Env vars and a TOML config file; no secrets in files                                              |
 
-Deliberately out of scope for v1: sub-agent swarms, plan mode, permission
+Deliberately out of scope for v1: sub-agent swarms (the harness's single `subagent` tool is on), plan mode, permission
 pop-ups beyond a simple approve/deny, IDE integration, a web UI.
 
 After v1, the roadmap includes an [Agent Client Protocol adapter for editors](roadmap-ideas.md#acp-support).
@@ -163,8 +163,14 @@ Decision 1 is still confirmed by the Phase 0 spike. Decision 5: name is `buu`.
 
 ## Next step
 
-Run Phase 0. Nothing is built yet; this directory holds only `notes.md` and
-this plan.
+Phases 0 through 6 are built. The checks that are still open:
+
+- Run `just acceptance` against Bedrock. The live checks below used Anthropic only.
+- Run a real coding task in the interactive UI on a real terminal, with a live model.
+  The sidebar numbers (context, speed, cache hits) have unit tests only.
+
+After those, the [roadmap ideas](roadmap-ideas.md) that remain wait for a need: request
+identifiers in RPC, and the ACP adapter.
 
 ## Status
 
@@ -175,7 +181,7 @@ Built in this repository (it was developed in a `buu/` subfolder and moved up). 
 | 0 Spike         | Done  | `docs/findings.md`; live Anthropic run succeeded                                                                          |
 | 1 Driver        | Done  | scripted-model tests; live run (before Phase 2-5 changes)                                                                 |
 | 2 Print, JSON   | Done  | tests for output split, JSON lines, exit codes; CLI error paths run by hand                                               |
-| 3 TUI           | Done  | 10 unit and render tests; started, handled commands and quit cleanly in a real pty                                        |
+| 3 TUI           | Done  | unit and render tests of the UI state and each drawing module; started, handled commands and quit cleanly in a real pty   |
 | 4 Sessions, RPC | Done  | resume test (history restored), fork test, RPC round-trip test                                                            |
 | 5 Extensibility | Done  | MCP tool called through a real stdio server; skills are offered to the model; `Extension` trait; prompt templates; config |
 | 6 Hardening     | Done  | approvals (allow, deny, ask) and path protection tested; fmt and clippy clean; `cargo deny check` passes; CI file written |
@@ -183,6 +189,20 @@ Built in this repository (it was developed in a `buu/` subfolder and moved up). 
 Measured (release build): `--version` 3 ms and 16 MiB; agent build plus first
 scripted run median 5.8 ms (max 11.4 ms), peak 17 MiB, so the under-100 ms
 start criterion holds, excluding network and MCP start-up.
+
+Interactive UI baseline (`just bench-tui`, release build, 20 runs for each case, 120x40
+pseudo-terminal, `AMD Ryzen 5 4600G`), measured with the sidebar, the themes and the
+syntax highlighter built in:
+
+| Timing                               | Median | p95    |
+| ------------------------------------ | ------ | ------ |
+| Process start to the first frame     | 5.6 ms | 6.1 ms |
+| Typed text shows in the input box    | 0.4 ms | 0.5 ms |
+
+A fresh directory and a reused one give the same times. buu reads and writes nothing in
+the working directory until the first prompt. `just startup` on the same machine: first
+run 10.1 ms, median 6.6 ms, peak 16 MiB. No regression threshold is set yet. Measure on
+the same machine before and after a change.
 
 Live checks (Anthropic, `claude-opus-5-5`, debug build):
 

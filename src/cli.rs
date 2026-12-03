@@ -59,6 +59,10 @@ pub struct Cli {
     #[arg(long, value_name = "FILE")]
     pub mcp: Option<PathBuf>,
 
+    /// Cedar policy file: every tool call must be permitted by it
+    #[arg(long, value_name = "FILE")]
+    pub policy: Option<PathBuf>,
+
     /// Extra skills directory (repeatable).
     #[arg(long = "skills", value_name = "DIR")]
     pub skills: Vec<PathBuf>,

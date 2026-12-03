@@ -67,7 +67,7 @@ pub async fn run_oneshot(
                 UiEvent::Done { .. } => {
                     let _ = writeln!(out);
                 }
-                UiEvent::ToolEnd { .. } => {}
+                UiEvent::ToolEnd { .. } | UiEvent::Usage { .. } => {}
             }
         }
         match ev {

@@ -133,14 +133,50 @@ async fn run(cli: Cli) -> i32 {
             sb, guard,
         )));
     }
+    // Names for the sidebar of the interactive UI.
+    let mcp_path = cli.mcp.clone().or(cfg.mcp_servers.clone());
+    let mcp_names = mcp_path
+        .as_deref()
+        .map(config::mcp_server_names)
+        .unwrap_or_default();
+    let skill_names = if skill_dirs.is_empty() {
+        // The harness default.
+        config::skill_names(&[PathBuf::from(".agent/skills")])
+    } else {
+        config::skill_names(&skill_dirs)
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let policy = cli.policy.clone().or(cfg.policy.clone()).map(|p| {
+        // A leading `~/` in the config means the home directory.
+        match (p.strip_prefix("~"), &home) {
+            (Ok(rest), Some(h)) => h.join(rest),
+            _ => p,
+        }
+    });
+    let monty = cfg.monty.unwrap_or(true);
+    let mut notices = Vec::new();
+    if monty && !monty_worker_found() {
+        notices.push(
+            "programmatic_tool_caller runs its Python interpreter inside buu, without crash \
+             isolation. For a separate worker process: cargo install monty-runtime --version \
+             1.5.0 --locked. To turn the tool off: monty = false in config.toml."
+                .to_owned(),
+        );
+    }
     let opts = DriverOptions {
         model: model.clone(),
         sessions: !cli.no_session,
         session_id: Some(session_id.clone()),
-        mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
+        mcp_servers: mcp_path,
         skill_dirs,
+        parent_instructions: buu::instructions::render(&buu::instructions::from_parents(
+            &std::env::current_dir().unwrap_or_default(),
+        )),
         instructions: cfg.instructions.clone(),
         approval,
+        policy,
+        subagent: cfg.subagent.unwrap_or(true),
+        monty,
         extensions,
         ..Default::default()
     };
@@ -180,17 +216,26 @@ async fn run(cli: Cli) -> i32 {
             let initial = (!prompt.trim().is_empty()).then_some(prompt);
             let prompts_dir: Option<PathBuf> = config::prompts_dir();
             let model = model.unwrap_or_else(|| "bedrock (default)".into());
-            match tui::run(
-                svc,
-                appr_rx,
+            let theme = match cfg.theme.as_deref() {
+                None => tui::Theme::default(),
+                Some(name) => tui::Theme::by_name(name).unwrap_or_else(|| {
+                    eprintln!("buu: warning: unknown theme {name:?} in the config");
+                    tui::Theme::default()
+                }),
+            };
+            let opts = tui::Options {
                 model,
-                session_id,
-                initial,
+                session: session_id,
+                initial_prompt: initial,
                 prompts_dir,
                 session_root,
-            )
-            .await
-            {
+                theme,
+                sidebar: cfg.sidebar.unwrap_or(true),
+                mcp: mcp_names,
+                skills: skill_names,
+                notices,
+            };
+            match tui::run(svc, appr_rx, opts).await {
                 Ok(()) => exit::OK,
                 Err(e) => {
                     eprintln!("buu: terminal error: {e}");
@@ -199,4 +244,14 @@ async fn run(cli: Cli) -> i32 {
             }
         }
     }
+}
+
+/// True when the harness can run Monty in a worker process: `MONTY_BIN` names a
+/// file, or `monty` is on the `PATH`.
+fn monty_worker_found() -> bool {
+    if std::env::var_os("MONTY_BIN").is_some_and(|p| PathBuf::from(p).is_file()) {
+        return true;
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("monty").is_file()))
 }

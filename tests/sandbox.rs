@@ -166,11 +166,7 @@ async fn offline_sandbox_has_no_network_interfaces() {
     );
     let offline = online.clone().offline(true);
     let off = run_shell(offline, None, &[cmd]).await;
-    assert_eq!(
-        off[0].1.trim().trim_matches(|c| c == '"' || c == '}'),
-        r#"{"output":"lo,","error":"","exit_code":0"#.trim_matches(|c| c == '"' || c == '}'),
-        "{off:?}"
-    );
+    assert_eq!(off[0].1, "lo,", "{off:?}");
     // Online has at least the host's interfaces (loopback is always there).
     let on = run_shell(online, None, &[cmd]).await;
     assert!(on[0].1.contains("lo,"), "{on:?}");

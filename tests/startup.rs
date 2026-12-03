@@ -39,10 +39,11 @@ async fn agent_build_time() {
         times.push(t.elapsed().as_secs_f64() * 1000.0);
         d.shutdown().await.unwrap();
     }
+    // The first run pays the one-time costs. Take it before sorting hides it.
+    let first = times[0];
     times.sort_by(f64::total_cmp);
     println!(
-        "build + first scripted run: first={:.1} ms median={:.1} ms max={:.1} ms; peak RSS {} MiB",
-        times[0],
+        "build + first scripted run: first={first:.1} ms median={:.1} ms max={:.1} ms; peak RSS {} MiB",
         times[times.len() / 2],
         times[times.len() - 1],
         rss_mib()
