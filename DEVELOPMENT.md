@@ -60,7 +60,7 @@ scripts/        acceptance.sh (live check), install.sh (installer) and vale-hook
                 (prek hooks)
 Containerfile   the container image, with .dockerignore as its build context
 docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
-                diagrams/ and notes.md (scratch notes)
+                diagrams/ and references/ (notes and source material)
 .github/        Workflows, Dependabot config, CODEOWNERS, and the Vale styles directory
 ```
 
@@ -73,7 +73,7 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 | `service.rs`     | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
 | `modes.rs`       | Print, JSON and RPC front ends, and the exit codes                                   |
 | `tui.rs`         | The interactive terminal UI: state, keys, layout and the event loop                  |
-| `tui/`           | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme` and `text`        |
+| `tui/`           | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
 | `commands.rs`    | Slash commands and prompt templates                                                  |
 | `instructions.rs`| `AGENTS.md` files from the directories above the working directory                   |
 | `sessions.rs`    | Listing saved sessions and their forks                                               |

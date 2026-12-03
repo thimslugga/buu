@@ -16,6 +16,10 @@ pub struct SessionInfo {
 pub const PARENT_FILE: &str = ".buu-parent";
 
 /// Records `parent` as the parent of the session stored in `dir`.
+///
+/// # Errors
+///
+/// Returns the I/O error when the file cannot be written.
 pub fn write_parent(dir: &Path, parent: &str) -> std::io::Result<()> {
     std::fs::write(dir.join(PARENT_FILE), parent)
 }
@@ -115,7 +119,7 @@ mod tests {
 
     #[test]
     fn missing_dir_is_empty() {
-        assert!(list(Path::new("/nonexistent/x")).is_empty());
+        assert_eq!(list(Path::new("/nonexistent/x")), Vec::<SessionInfo>::new());
         assert!(latest(Path::new("/nonexistent/x")).is_none());
     }
 }

@@ -43,11 +43,21 @@ pub struct Config {
 
 impl Config {
     /// Parses TOML text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the TOML error when `text` does not parse or does not match the
+    /// config fields.
     pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
         toml::from_str(text)
     }
 
     /// Loads the file at `path`. A missing file gives the default config.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that names `path` when the file exists but cannot be
+    /// read or does not parse.
     pub fn load(path: &Path) -> Result<Self, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", path.display())),

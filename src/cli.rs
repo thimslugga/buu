@@ -5,6 +5,10 @@ use std::path::PathBuf;
 use clap::Parser;
 
 /// A small terminal coding agent on the Strands Rust harness.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one command-line flag"
+)]
 #[derive(Debug, Parser)]
 #[command(name = "buu", version, about)]
 pub struct Cli {

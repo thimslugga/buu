@@ -379,6 +379,10 @@ async fn stale_cancel_does_not_poison_the_next_run() {
 
 struct EchoExt;
 
+#[expect(
+    clippy::unused_async,
+    reason = "`#[strands::tool]` takes only async functions"
+)]
 #[strands::tool]
 /// Echo the given text back.
 async fn echo(
@@ -389,7 +393,7 @@ async fn echo(
 }
 
 impl buu::Extension for EchoExt {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "echo"
     }
     fn tools(&self) -> Vec<strands::tools::ToolSource> {

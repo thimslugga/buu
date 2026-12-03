@@ -169,7 +169,7 @@ struct SandboxPlugin(ShellSandbox, Option<Protect>);
 
 #[strands::async_trait]
 impl Plugin for SandboxPlugin {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "buu:sandbox"
     }
 
@@ -209,7 +209,7 @@ impl Plugin for SandboxPlugin {
 pub struct SandboxExtension(pub ShellSandbox, pub Option<Protect>);
 
 impl Extension for SandboxExtension {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "sandbox"
     }
 

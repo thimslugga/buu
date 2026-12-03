@@ -122,7 +122,7 @@ where
     emit(&mut output, json!({"type": "ready", "session": session_id})).await;
     let mut lines = input.lines();
     let mut waiting: std::collections::HashMap<u64, tokio::sync::oneshot::Sender<bool>> =
-        Default::default();
+        std::collections::HashMap::new();
     let mut next_id = 0u64;
     loop {
         tokio::select! {

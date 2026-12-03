@@ -9,6 +9,7 @@
 //! repository is not followed. Outside a git repository there is nothing to add.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 const AGENTS_FILE: &str = "AGENTS.md";
@@ -92,11 +93,12 @@ pub fn render(files: &[Instructions]) -> Option<String> {
          user message. Where two files disagree, follow the one nearer to the working directory.",
     );
     for f in files {
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\n\n<AGENTS.md path=\"{}\">\n{}\n</AGENTS.md>",
             f.path.display(),
             f.text
-        ));
+        );
     }
     Some(out)
 }

@@ -188,7 +188,7 @@ async fn run(
 pub struct CliToolsExtension(pub Vec<FunctionTool>);
 
 impl Extension for CliToolsExtension {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "cli-tools"
     }
 

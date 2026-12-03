@@ -205,9 +205,53 @@ fn find(chars: &[char], from: usize, needle: &[char]) -> Option<usize> {
     (from..chars.len().saturating_sub(needle.len() - 1)).find(|&i| chars[i..].starts_with(needle))
 }
 
+/// The Markdown link `[label](url)` that starts at `chars[at]`: its label, its
+/// URL, and the index after it.
+fn link_at(chars: &[char], at: usize) -> Option<(String, String, usize)> {
+    let close = find(chars, at + 1, &[']', '('])?;
+    let end = find(chars, close + 2, &[')'])?;
+    if close == at + 1 {
+        return None;
+    }
+    let text_of = |range: &[char]| range.iter().collect::<String>();
+    Some((
+        text_of(&chars[at + 1..close]),
+        text_of(&chars[close + 2..end]),
+        end + 1,
+    ))
+}
+
+/// Where the bare `http` or `https` URL that starts at `chars[at]` ends. `None`
+/// when no URL starts there. Punctuation that closes a sentence is left out.
+fn url_end(chars: &[char], at: usize) -> Option<usize> {
+    let starts_word = at == 0 || !chars[at - 1].is_alphanumeric();
+    let rest = &chars[at..];
+    let is_url = rest.starts_with(&['h', 't', 't', 'p', ':', '/', '/'])
+        || rest.starts_with(&['h', 't', 't', 'p', 's', ':', '/', '/']);
+    if !starts_word || !is_url {
+        return None;
+    }
+    let mut end = at;
+    while end < chars.len()
+        && !chars[end].is_whitespace()
+        && !matches!(chars[end], '<' | '>' | '"' | '`')
+    {
+        end += 1;
+    }
+    while end > at
+        && matches!(
+            chars[end - 1],
+            '.' | ',' | ';' | ':' | ')' | ']' | '*' | '!' | '?'
+        )
+    {
+        end -= 1;
+    }
+    Some(end)
+}
+
 /// Parses inline Markdown into styled spans on top of `base`.
-fn inline(s: &str, base: Style, t: &Theme) -> Vec<Span<'static>> {
-    let chars: Vec<char> = s.chars().collect();
+fn inline(text: &str, base: Style, t: &Theme) -> Vec<Span<'static>> {
+    let chars: Vec<char> = text.chars().collect();
     let mut out: Vec<Span<'static>> = Vec::new();
     let mut buf = String::new();
     let (mut bold, mut italic) = (false, false);
@@ -226,9 +270,9 @@ fn inline(s: &str, base: Style, t: &Theme) -> Vec<Span<'static>> {
 
     let mut i = 0;
     while i < chars.len() {
-        let c = chars[i];
+        let ch = chars[i];
         let next = chars.get(i + 1).copied();
-        match c {
+        match ch {
             '\\' if next.is_some_and(|n| n.is_ascii_punctuation()) => {
                 buf.extend(next);
                 i += 2;
@@ -236,17 +280,14 @@ fn inline(s: &str, base: Style, t: &Theme) -> Vec<Span<'static>> {
             '`' => {
                 let n = chars[i..].iter().take_while(|c| **c == '`').count();
                 let ticks = vec!['`'; n];
-                match find(&chars, i + n, &ticks) {
-                    Some(end) => {
-                        push(&mut out, &std::mem::take(&mut buf), style(bold, italic));
-                        let code = text_of(&chars[i + n..end]);
-                        push(&mut out, code.trim(), Style::new().fg(t.code));
-                        i = end + n;
-                    }
-                    None => {
-                        buf.extend(&ticks);
-                        i += n;
-                    }
+                if let Some(end) = find(&chars, i + n, &ticks) {
+                    push(&mut out, &std::mem::take(&mut buf), style(bold, italic));
+                    let code = text_of(&chars[i + n..end]);
+                    push(&mut out, code.trim(), Style::new().fg(t.code));
+                    i = end + n;
+                } else {
+                    buf.extend(&ticks);
+                    i += n;
                 }
             }
             '*' if next == Some('*') => {
@@ -274,52 +315,30 @@ fn inline(s: &str, base: Style, t: &Theme) -> Vec<Span<'static>> {
                 i += 1;
             }
             '[' => {
-                let target = find(&chars, i + 1, &[']', '(']).and_then(|close| {
-                    let end = find(&chars, close + 2, &[')'])?;
-                    Some((close, end))
-                });
-                match target {
-                    Some((close, end)) if close > i + 1 => {
-                        push(&mut out, &std::mem::take(&mut buf), style(bold, italic));
-                        let label = text_of(&chars[i + 1..close]);
-                        let url = text_of(&chars[close + 2..end]);
-                        push(&mut out, &label, link);
-                        if url != label && !url.is_empty() {
-                            push(&mut out, &format!(" ({url})"), Style::new().fg(t.dim));
-                        }
-                        i = end + 1;
+                if let Some((label, url, after)) = link_at(&chars, i) {
+                    push(&mut out, &std::mem::take(&mut buf), style(bold, italic));
+                    push(&mut out, &label, link);
+                    if url != label && !url.is_empty() {
+                        push(&mut out, &format!(" ({url})"), Style::new().fg(t.dim));
                     }
-                    _ => {
-                        buf.push('[');
-                        i += 1;
-                    }
+                    i = after;
+                } else {
+                    buf.push('[');
+                    i += 1;
                 }
             }
-            'h' if (i == 0 || !chars[i - 1].is_alphanumeric())
-                && (chars[i..].starts_with(&['h', 't', 't', 'p', ':', '/', '/'])
-                    || chars[i..].starts_with(&['h', 't', 't', 'p', 's', ':', '/', '/'])) =>
-            {
-                let mut end = i;
-                while end < chars.len()
-                    && !chars[end].is_whitespace()
-                    && !matches!(chars[end], '<' | '>' | '"' | '`')
-                {
-                    end += 1;
+            'h' => {
+                if let Some(end) = url_end(&chars, i) {
+                    push(&mut out, &std::mem::take(&mut buf), style(bold, italic));
+                    push(&mut out, &text_of(&chars[i..end]), link);
+                    i = end;
+                } else {
+                    buf.push(ch);
+                    i += 1;
                 }
-                while end > i
-                    && matches!(
-                        chars[end - 1],
-                        '.' | ',' | ';' | ':' | ')' | ']' | '*' | '!' | '?'
-                    )
-                {
-                    end -= 1;
-                }
-                push(&mut out, &std::mem::take(&mut buf), style(bold, italic));
-                push(&mut out, &text_of(&chars[i..end]), link);
-                i = end;
             }
             _ => {
-                buf.push(c);
+                buf.push(ch);
                 i += 1;
             }
         }

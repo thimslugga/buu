@@ -10,9 +10,21 @@ rust-version = "1.96"
 unsafe_code = "forbid"
 
 [lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that do not fit buu: theme colors are hex codes, and
+# `#[must_use]` on every pure function adds noise.
+must_use_candidate = "allow"
+unreadable_literal = "allow"
+# Fix the code, or use `#[expect(lint, reason = "...")]`. `#[allow]` is denied.
+allow_attributes = "deny"
 dbg_macro = "deny"
+expect_used = "deny"
+panic = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
 todo = "deny"
 unimplemented = "deny"
+unwrap_used = "deny"
 
 [dependencies]
 anyhow = "1.0.105"

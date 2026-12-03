@@ -102,7 +102,7 @@ struct ProtectPlugin(Protect);
 
 #[strands::async_trait]
 impl Plugin for ProtectPlugin {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "buu:protect"
     }
 
@@ -122,7 +122,7 @@ impl Plugin for ProtectPlugin {
 pub struct ProtectExtension(pub Protect);
 
 impl Extension for ProtectExtension {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "protect"
     }
 

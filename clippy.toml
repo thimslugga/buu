@@ -1,3 +1,17 @@
 # clippy: https://doc.rust-lang.org/clippy/lint_configuration.html
 # Keep in step with `rust-version` in Cargo.toml.
 msrv = "1.96"
+
+# Tests may unwrap, panic and print: a failed test should stop loudly.
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true
+
+# Limits for complexity lints. `cognitive_complexity` is a nursery lint, so its
+# threshold applies only when Cargo.toml turns the lint on.
+cognitive-complexity-threshold = 15
+too-many-lines-threshold = 100
+type-complexity-threshold = 200
+# Words that doc comments may leave without backticks. ".." keeps Clippy's defaults.
+doc-valid-idents = ["..", "AI", "API", "AST", "CLI", "LLM", "MCP", "TUI"]

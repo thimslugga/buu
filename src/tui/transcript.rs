@@ -1,5 +1,6 @@
 //! Turns conversation items into styled rows: messages, grouped tool calls and diffs.
 
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use ratatui::style::{Modifier, Style};
@@ -38,7 +39,7 @@ pub fn fmt_duration(d: Duration) -> String {
     if ms < 1000 {
         format!("{ms}ms")
     } else if ms < 60_000 {
-        format!("{:.1}s", ms as f64 / 1000.0)
+        format!("{:.1}s", d.as_secs_f64())
     } else {
         format!("{}m {:02}s", ms / 60_000, ms % 60_000 / 1000)
     }
@@ -158,13 +159,10 @@ fn indent(rows: Vec<Line<'static>>, prefix: &Span<'static>) -> impl Iterator<Ite
 /// user expands it: the latest ones.
 pub const NESTED_PREVIEW: usize = 3;
 
-/// The rows of one tool call and of the calls made inside it. `branch` starts
-/// the first row and `cont` starts every other row.
-fn call_rows(it: &Item, branch: &str, cont: &str, cx: &Ctx, out: &mut Vec<Line<'static>>) {
+/// The line under a tool call: what it did, how long it took, and how many
+/// calls it made itself.
+fn stat_spans(it: &Item, cont: &str, t: &Theme) -> Vec<Span<'static>> {
     let Item::Tool {
-        name,
-        summary,
-        path,
         state,
         output,
         diff,
@@ -174,27 +172,9 @@ fn call_rows(it: &Item, branch: &str, cont: &str, cx: &Ctx, out: &mut Vec<Line<'
         ..
     } = it
     else {
-        return;
+        return Vec::new();
     };
-    let t = cx.theme;
     let dim = Style::new().fg(t.dim);
-    let bold = Style::new().fg(t.text).add_modifier(Modifier::BOLD);
-    let (mark, color) = match state {
-        ToolState::Running => (SPINNER[cx.frame % SPINNER.len()], t.accent),
-        ToolState::Ok => ("✓", t.ok),
-        ToolState::Failed => ("✗", t.err),
-    };
-    let mut head = vec![
-        Span::styled(branch.to_owned(), dim),
-        Span::styled(format!("{mark} "), Style::new().fg(color)),
-        Span::styled(name.clone(), bold),
-    ];
-    if !summary.is_empty() {
-        head.push(Span::styled(format!(" ({})", untab(summary)), dim));
-    }
-    out.push(Line::from(clip_spans(head, cx.width)));
-
-    // The line under the call: what it did and how long it took.
     let took = elapsed.unwrap_or_else(|| started.elapsed());
     let mut stat = vec![Span::styled(format!("{cont}└ "), dim)];
     let lines = output.lines().count();
@@ -235,6 +215,45 @@ fn call_rows(it: &Item, branch: &str, cont: &str, cx: &Ctx, out: &mut Vec<Line<'
         1 => stat.push(Span::styled(" · 1 tool call", dim)),
         n => stat.push(Span::styled(format!(" · {n} tool calls"), dim)),
     }
+    stat
+}
+
+/// The rows of one tool call and of the calls made inside it. `branch` starts
+/// the first row and `cont` starts every other row.
+fn call_rows(it: &Item, branch: &str, cont: &str, cx: &Ctx, out: &mut Vec<Line<'static>>) {
+    let Item::Tool {
+        name,
+        summary,
+        path,
+        state,
+        output,
+        diff,
+        children,
+        ..
+    } = it
+    else {
+        return;
+    };
+    let t = cx.theme;
+    let dim = Style::new().fg(t.dim);
+    let bold = Style::new().fg(t.text).add_modifier(Modifier::BOLD);
+    let (mark, color) = match state {
+        ToolState::Running => (SPINNER[cx.frame % SPINNER.len()], t.accent),
+        ToolState::Ok => ("✓", t.ok),
+        ToolState::Failed => ("✗", t.err),
+    };
+    let mut head = vec![
+        Span::styled(branch.to_owned(), dim),
+        Span::styled(format!("{mark} "), Style::new().fg(color)),
+        Span::styled(name.clone(), bold),
+    ];
+    if !summary.is_empty() {
+        head.push(Span::styled(format!(" ({})", untab(summary)), dim));
+    }
+    out.push(Line::from(clip_spans(head, cx.width)));
+
+    let lines = output.lines().count();
+    let stat = stat_spans(it, cont, t);
     out.push(Line::from(clip_spans(stat, cx.width)));
 
     let pad = Span::styled(format!("{cont}  "), dim);
@@ -327,7 +346,7 @@ fn tool_rows(items: &[Item], cx: &Ctx) -> Vec<Line<'static>> {
         };
         let mut detail = format!(" ({} tool calls", items.len());
         if failed > 0 {
-            detail.push_str(&format!(" · {failed} failed"));
+            let _ = write!(detail, " · {failed} failed");
         }
         detail.push(')');
         let hint = if cx.expanded {

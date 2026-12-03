@@ -314,7 +314,7 @@ struct ActivityPlugin {
 
 #[strands::async_trait]
 impl Plugin for ActivityPlugin {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "buu:activity"
     }
 
@@ -437,9 +437,8 @@ impl Scope {
 fn snapshot(path: &str) -> Option<String> {
     match std::fs::metadata(path) {
         Ok(m) if m.is_file() && m.len() <= MAX_DIFF_FILE => std::fs::read_to_string(path).ok(),
-        Ok(_) => None,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
-        Err(_) => None,
+        _ => None,
     }
 }
 
@@ -479,11 +478,16 @@ pub fn new_session_id() -> String {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos()),
     );
-    format!("{:08x}", h.finish() as u32)
+    format!("{:08x}", h.finish() & 0xffff_ffff)
 }
 
 impl AgentDriver {
     /// Builds an agent with pi's four tools and no long-term memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the Cedar policy file cannot be read or does not
+    /// parse, or when the harness cannot build the agent from `opts`.
     pub async fn new(mut opts: DriverOptions) -> strands::Result<Self> {
         let session_id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(session_id.clone());
@@ -510,6 +514,11 @@ impl AgentDriver {
 
     /// Rebuilds the agent on another model. The session, and so the
     /// conversation, carries over when sessions are on.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the new agent cannot be built (see [`AgentDriver::new`])
+    /// or the old one fails to shut down.
     pub async fn switch_model(&mut self, model: String) -> strands::Result<()> {
         self.rebuild(|o| {
             o.model = Some(model);
@@ -519,6 +528,11 @@ impl AgentDriver {
     }
 
     /// Starts a new empty session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the new agent cannot be built (see [`AgentDriver::new`])
+    /// or the old one fails to shut down.
     pub async fn new_session(&mut self) -> strands::Result<()> {
         self.rebuild(|o| o.session_id = Some(new_session_id()))
             .await
@@ -528,6 +542,11 @@ impl AgentDriver {
     /// that the model writes, and keeps the recent turns word for word. Returns a
     /// one-line report. A summary that fails, is empty, or is cut off changes
     /// nothing. The new history is saved with the session on the next turn.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the summary request fails, is cut off, does not
+    /// finish or comes back empty. The conversation is unchanged then.
     pub async fn compact(&mut self) -> strands::Result<String> {
         let messages = self.agent.messages().to_vec();
         let split = compact_split(&messages);
@@ -619,6 +638,11 @@ impl AgentDriver {
 
     /// Branches the current session: copies its saved state to a new id and
     /// continues there. The original session is left as it was.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when sessions are off, when the saved session cannot be
+    /// copied, or when the agent cannot be rebuilt on the new session.
     pub async fn fork(&mut self) -> strands::Result<String> {
         if !self.opts.sessions {
             return Err(strands::Error::other("sessions are off; nothing to fork"));
@@ -640,6 +664,11 @@ impl AgentDriver {
     }
 
     /// Switches to an existing session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the new agent cannot be built (see [`AgentDriver::new`])
+    /// or the old one fails to shut down.
     pub async fn resume(&mut self, id: String) -> strands::Result<()> {
         self.rebuild(|o| o.session_id = Some(id)).await
     }
@@ -687,7 +716,7 @@ impl AgentDriver {
                             if matches!(ev, AgentStreamEvent::BeforeModelCall(_)) {
                                 call_started = Instant::now();
                             }
-                            let ms = call_started.elapsed().as_millis() as u64;
+                            let ms = u64::try_from(call_started.elapsed().as_millis()).unwrap_or(u64::MAX);
                             if let Some(ui) = map_event(&ev, context_window, ms) {
                                 let _ = tx.send(ui);
                             }
@@ -707,6 +736,10 @@ impl AgentDriver {
     }
 
     /// Flushes state and stops background work.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the agent fails to flush its state.
     pub async fn shutdown(mut self) -> strands::Result<()> {
         self.agent.shutdown().await
     }
@@ -1010,6 +1043,7 @@ fn display_input(tu: &strands::ToolUse) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
     use strands::hooks::ModelStreamUpdateEventData;
     use strands::{ModelMetadataEvent, Usage};
 
@@ -1046,7 +1080,10 @@ mod tests {
 
     #[test]
     fn long_output_keeps_its_start_and_its_end() {
-        let mut text: String = (1..=2000).map(|i| format!("line {i}\n")).collect();
+        let mut text = (1..=2000).fold(String::new(), |mut s, i| {
+            let _ = writeln!(s, "line {i}");
+            s
+        });
         text.push_str("error: the build failed");
         let got = clip_middle(&text, MAX_OUTPUT_CHARS, TAIL_CHARS);
         assert!(got.starts_with("line 1\nline 2\n"), "{got}");

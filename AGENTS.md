@@ -55,8 +55,14 @@ The `commit-msg` hook rejects a message that breaks these rules.
 
 ## Rust
 
-- Edition 2024, `rust-version` 1.96. `unsafe` is forbidden. Clippy denies `dbg!`,
-  `todo!` and `unimplemented!`, and CI runs it with warnings as errors.
+- Edition 2024, `rust-version` 1.96. `unsafe` is forbidden. Clippy runs the `pedantic`
+  group, and CI runs it with warnings as errors.
+- Clippy denies `unwrap`, `expect`, `panic!`, `dbg!`, `todo!`, `unimplemented!`,
+  `println!` and `eprintln!` outside tests. Return errors with `?`. The CLI prints
+  only through `print_line` and `report` in `src/main.rs`.
+- Clippy denies `#[allow]`. Fix the code. Where a lint is wrong for one item, add
+  `#[expect(clippy::NAME, reason = "...")]` to that item.
+- In the TUI, convert numbers with `tui::num::ratio` and `tui::num::cells`, not `as`.
 - Front ends (`tui.rs`, `modes.rs`, `service.rs`) use `UiEvent`, not Strands types.
   Strands types live in `driver.rs` and in the extension modules (`extension.rs`,
   `protect.rs`, `sandbox.rs`, `cli_tools.rs`).

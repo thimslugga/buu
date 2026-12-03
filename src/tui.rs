@@ -8,12 +8,14 @@
 
 pub mod highlight;
 pub mod markdown;
+pub mod num;
 pub mod sidebar;
 pub mod text;
 pub mod theme;
 pub mod transcript;
 
 use std::cell::{Cell, RefCell};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -238,7 +240,7 @@ impl App {
                     any |= stop(children, why);
                     if *state == ToolState::Running {
                         *state = ToolState::Failed;
-                        *output = why.to_owned();
+                        why.clone_into(output);
                         *elapsed = Some(started.elapsed());
                         any = true;
                     }
@@ -292,56 +294,14 @@ impl App {
                 name,
                 input,
                 parent,
-            } => {
-                let (summary, path) = summarize_input(&input);
-                let call = Item::Tool {
-                    id,
-                    name,
-                    summary,
-                    path,
-                    state: ToolState::Running,
-                    output: String::new(),
-                    diff: None,
-                    started: Instant::now(),
-                    elapsed: None,
-                    children: Vec::new(),
-                };
-                // A call made inside another goes under it. Without its outer call
-                // (which should not happen) it still shows, at the top level.
-                match parent.and_then(|p| find_call(&mut self.items, &p)) {
-                    Some((idx, Item::Tool { children, .. })) => {
-                        children.push(call);
-                        self.touch(idx);
-                    }
-                    _ => self.push_item(call),
-                }
-            }
+            } => self.start_call(id, name, &input, parent),
             UiEvent::ToolEnd {
                 id,
                 ok,
-                output: out,
-                diff: d,
+                output,
+                diff,
                 ..
-            } => {
-                if let Some((
-                    idx,
-                    Item::Tool {
-                        state,
-                        output,
-                        diff,
-                        started,
-                        elapsed,
-                        ..
-                    },
-                )) = find_call(&mut self.items, &id)
-                {
-                    *state = if ok { ToolState::Ok } else { ToolState::Failed };
-                    *output = out;
-                    *diff = d;
-                    *elapsed = Some(started.elapsed());
-                    self.touch(idx);
-                }
-            }
+            } => self.end_call(&id, ok, output, diff),
             UiEvent::Usage {
                 input,
                 output,
@@ -359,7 +319,7 @@ impl App {
                 s.cache_read += cache_read;
                 s.cache_write += cache_write;
                 if ms > 0 && output > 0 {
-                    s.speeds.push(output as f64 * 1000.0 / ms as f64);
+                    s.speeds.push(num::ratio(output, ms) * 1000.0);
                     if s.speeds.len() > SPEED_HISTORY {
                         s.speeds.remove(0);
                     }
@@ -382,14 +342,61 @@ impl App {
             }
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
-                    self.model = m.to_owned();
+                    m.clone_into(&mut self.model);
                 } else if let Some(s) = message.strip_prefix("session: ") {
-                    self.session = s.to_owned();
+                    s.clone_into(&mut self.session);
                     // Another conversation: its context starts again.
                     self.stats = Stats::default();
                 }
                 self.push_item(Item::Notice(message));
             }
+        }
+    }
+
+    /// A tool call started. A call made inside another goes under it. Without
+    /// its outer call (which should not happen) it still shows, at the top level.
+    fn start_call(&mut self, id: String, name: String, input: &str, parent: Option<String>) {
+        let (summary, path) = summarize_input(input);
+        let call = Item::Tool {
+            id,
+            name,
+            summary,
+            path,
+            state: ToolState::Running,
+            output: String::new(),
+            diff: None,
+            started: Instant::now(),
+            elapsed: None,
+            children: Vec::new(),
+        };
+        match parent.and_then(|p| find_call(&mut self.items, &p)) {
+            Some((idx, Item::Tool { children, .. })) => {
+                children.push(call);
+                self.touch(idx);
+            }
+            _ => self.push_item(call),
+        }
+    }
+
+    /// The tool call `id` ended, wherever it is nested.
+    fn end_call(&mut self, id: &str, ok: bool, out: String, d: Option<String>) {
+        if let Some((
+            idx,
+            Item::Tool {
+                state,
+                output,
+                diff,
+                started,
+                elapsed,
+                ..
+            },
+        )) = find_call(&mut self.items, id)
+        {
+            *state = if ok { ToolState::Ok } else { ToolState::Failed };
+            *output = out;
+            *diff = d;
+            *elapsed = Some(started.elapsed());
+            self.touch(idx);
         }
     }
 
@@ -440,50 +447,38 @@ impl App {
                 self.insert(c);
                 KeyOutcome::None
             }
+            code => {
+                self.move_key(code, ctrl);
+                KeyOutcome::None
+            }
+        }
+    }
+
+    /// The keys that edit the input, move its cursor, step through the history
+    /// or scroll the conversation.
+    fn move_key(&mut self, code: KeyCode, ctrl: bool) {
+        match code {
             KeyCode::Backspace => {
                 if self.cursor > 0 {
                     let at = self.byte_at(self.cursor - 1);
                     self.input.remove(at);
                     self.cursor -= 1;
                 }
-                KeyOutcome::None
             }
             KeyCode::Delete => {
                 if self.cursor < self.input.chars().count() {
                     let at = self.byte_at(self.cursor);
                     self.input.remove(at);
                 }
-                KeyOutcome::None
             }
-            KeyCode::Left => {
-                self.cursor = self.cursor.saturating_sub(1);
-                KeyOutcome::None
-            }
-            KeyCode::Right => {
-                self.cursor = (self.cursor + 1).min(self.input.chars().count());
-                KeyOutcome::None
-            }
-            KeyCode::Home => {
-                self.cursor = 0;
-                KeyOutcome::None
-            }
+            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::Right => self.cursor = (self.cursor + 1).min(self.input.chars().count()),
+            KeyCode::Home => self.cursor = 0,
             // Jump to the latest message. A plain End does so when there is no text to move in.
-            KeyCode::End if ctrl || self.input.is_empty() => {
-                self.scroll = 0;
-                KeyOutcome::None
-            }
-            KeyCode::End => {
-                self.cursor = self.input.chars().count();
-                KeyOutcome::None
-            }
-            KeyCode::Up => {
-                self.history_step(true);
-                KeyOutcome::None
-            }
-            KeyCode::Down => {
-                self.history_step(false);
-                KeyOutcome::None
-            }
+            KeyCode::End if ctrl || self.input.is_empty() => self.scroll = 0,
+            KeyCode::End => self.cursor = self.input.chars().count(),
+            KeyCode::Up => self.history_step(true),
+            KeyCode::Down => self.history_step(false),
             KeyCode::PageUp => {
                 let limit = self.max_scroll.get();
                 self.scroll = self
@@ -491,14 +486,12 @@ impl App {
                     .min(limit)
                     .saturating_add(self.page.get())
                     .min(limit);
-                KeyOutcome::None
             }
             KeyCode::PageDown => {
                 let limit = self.max_scroll.get();
                 self.scroll = self.scroll.min(limit).saturating_sub(self.page.get());
-                KeyOutcome::None
             }
-            _ => KeyOutcome::None,
+            _ => {}
         }
     }
 
@@ -755,7 +748,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     };
     let [conv, input] = Layout::vertical([
         Constraint::Min(1),
-        Constraint::Length((box_rows + 2) as u16),
+        Constraint::Length(num::cells(box_rows + 2)),
     ])
     .areas(main);
 
@@ -797,8 +790,8 @@ pub fn draw(f: &mut Frame, app: &App) {
     if app.approval.is_none() {
         let row = cur.0.saturating_sub(skip);
         f.set_cursor_position(Position::new(
-            input.x + 1 + PROMPT_W + cur.1 as u16,
-            (input.y + 1 + row as u16).min(input.y + input.height.saturating_sub(2)),
+            input.x + 1 + PROMPT_W + num::cells(cur.1),
+            (input.y + 1 + num::cells(row)).min(input.y + input.height.saturating_sub(2)),
         ));
     }
 }
@@ -831,7 +824,7 @@ fn draw_conversation(f: &mut Frame, conv: Rect, app: &App) {
 
     if scroll > 0 && conv.height > 1 {
         let hint = format!(" ↓ {scroll} more lines · Ctrl+End ");
-        let w = (text::width(&hint) as u16).min(conv.width);
+        let w = num::cells(text::width(&hint)).min(conv.width);
         let at = Rect {
             x: conv.x + (conv.width - w) / 2,
             y: conv.y + conv.height - 1,
@@ -861,7 +854,7 @@ fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
         let took = app.run_started.map_or(Duration::ZERO, |s| s.elapsed());
         let mut label = format!(" working {}s", took.as_secs());
         if app.inflight > 1 {
-            label.push_str(&format!(" · {} queued", app.inflight - 1));
+            let _ = write!(label, " · {} queued", app.inflight - 1);
         }
         label.push_str(" · esc to cancel ");
         block = block.title_top(Line::from(vec![
@@ -881,10 +874,11 @@ fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
     let mut right = format!(" {} · {}", app.model, app.session);
     // The sidebar shows the context use. Without it, the frame does.
     if let (false, Some(win)) = (sidebar, app.stats.window.filter(|w| *w > 0)) {
-        right.push_str(&format!(
+        let _ = write!(
+            right,
             " · {:.0}%",
-            app.stats.context as f64 * 100.0 / win as f64
-        ));
+            num::ratio(app.stats.context, win) * 100.0
+        );
     }
     right.push(' ');
     let room = usize::from(width.saturating_sub(4));
@@ -934,7 +928,45 @@ pub struct Options {
     pub notices: Vec<String>,
 }
 
+/// Carries out what a submitted line asks for.
+fn act(app: &mut App, svc: &Service, action: Action, session_root: &Path) {
+    let send = |command: Command| {
+        let _ = svc.commands.send(command);
+    };
+    match action {
+        Action::Prompt(p) => {
+            app.push_user(p.clone());
+            send(Command::Prompt(p));
+        }
+        Action::Quit => app.quit = true,
+        Action::Compact => {
+            app.notice("compacting: the model is writing a summary of the older turns");
+            send(Command::Compact);
+        }
+        Action::Fork => send(Command::Fork),
+        Action::NewSession => send(Command::NewSession),
+        Action::SwitchModel(m) => send(Command::SwitchModel(m)),
+        Action::Resume(id) => send(Command::Resume(id)),
+        Action::ListSessions => {
+            let list = sessions::list(session_root);
+            if list.is_empty() {
+                app.notice("no saved sessions");
+            } else {
+                app.notice(format!("sessions:\n{}", sessions::tree(&list).join("\n")));
+            }
+        }
+        Action::Theme(name) => app.set_theme(name.as_deref()),
+        Action::Sidebar => app.show_sidebar = !app.show_sidebar,
+        Action::Help => app.notice(commands::HELP),
+        Action::Message(m) => app.notice(m),
+    }
+}
+
 /// Runs the interactive UI until the user quits.
+///
+/// # Errors
+///
+/// Returns an I/O error when the terminal cannot be set up or drawn to.
 pub async fn run(
     mut svc: Service,
     mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
@@ -999,35 +1031,10 @@ pub async fn run(
                         app.approval = None;
                         if let Some(r) = pending_reply.take() { let _ = r.send(yes); }
                     }
-                    KeyOutcome::Submit(line) => match commands::parse(&line, prompts_dir.as_deref()) {
-                        Action::Prompt(p) => {
-                            app.push_user(p.clone());
-                            let _ = svc.commands.send(Command::Prompt(p));
-                        }
-                        Action::Quit => app.quit = true,
-                        Action::Compact => {
-                            app.notice("compacting: the model is writing a summary of the older turns");
-                            let _ = svc.commands.send(Command::Compact);
-                        }
-                        Action::Fork => {
-                            let _ = svc.commands.send(Command::Fork);
-                        }
-                        Action::NewSession => { let _ = svc.commands.send(Command::NewSession); }
-                        Action::SwitchModel(m) => { let _ = svc.commands.send(Command::SwitchModel(m)); }
-                        Action::Resume(id) => { let _ = svc.commands.send(Command::Resume(id)); }
-                        Action::ListSessions => {
-                            let list = sessions::list(&session_root);
-                            if list.is_empty() {
-                                app.notice("no saved sessions");
-                            } else {
-                                app.notice(format!("sessions:\n{}", sessions::tree(&list).join("\n")));
-                            }
-                        }
-                        Action::Theme(name) => app.set_theme(name.as_deref()),
-                        Action::Sidebar => app.show_sidebar = !app.show_sidebar,
-                        Action::Help => app.notice(commands::HELP),
-                        Action::Message(m) => app.notice(m),
-                    },
+                    KeyOutcome::Submit(line) => {
+                        let action = commands::parse(&line, prompts_dir.as_deref());
+                        act(&mut app, &svc, action, &session_root);
+                    }
                 }
             }
             Some(ev) = svc.events.recv() => {
@@ -1138,7 +1145,7 @@ mod tests {
             app.on_key(key(KeyCode::Enter)),
             KeyOutcome::Submit("helo".into())
         );
-        assert!(app.input.is_empty());
+        assert_eq!(app.input, "");
         app.on_key(key(KeyCode::Up));
         assert_eq!(app.input, "helo");
     }
@@ -1162,7 +1169,7 @@ mod tests {
         app.apply_event(UiEvent::Cancelled);
         type_str(&mut app, "x");
         assert_eq!(app.on_key(ctrl('c')), KeyOutcome::None);
-        assert!(app.input.is_empty());
+        assert_eq!(app.input, "");
         assert_eq!(app.on_key(ctrl('c')), KeyOutcome::Quit);
     }
 
@@ -1249,7 +1256,10 @@ mod tests {
 
         // The error ends a long output. It shows under the call, collapsed or not.
         let mut app = App::new("m".into(), "s".into());
-        let mut out: String = (0..300).map(|i| format!("row{i}\n")).collect();
+        let mut out = (0..300).fold(String::new(), |mut s, i| {
+            let _ = writeln!(s, "row{i}");
+            s
+        });
         out.push_str("test result: FAILED. 1 failed");
         tool(
             &mut app,
@@ -1368,7 +1378,7 @@ mod tests {
         let mut app = App::new("m".into(), "s".into());
         let mut diff = String::from("@@ -1,2 +1,30 @@\n fn a() {}\n-old\n");
         for i in 0..29 {
-            diff.push_str(&format!("+new{i}\n"));
+            let _ = writeln!(diff, "+new{i}");
         }
         tool(
             &mut app,
@@ -1766,7 +1776,7 @@ mod layout_dump {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
-    /// Prints a realistic screen. Run: cargo test layout_dump -- --nocapture --ignored
+    /// Prints a realistic screen. Run: `cargo test layout_dump -- --nocapture --ignored`
     #[test]
     #[ignore = "visual inspection aid"]
     fn print_screen() {
