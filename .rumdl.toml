@@ -15,6 +15,7 @@ exclude = [
     "*.tmp.md",
     "docs/generated/**",
     "docs/notes.md",
+    "skills/**",
     "CHANGELOG.md",
 ]
 
