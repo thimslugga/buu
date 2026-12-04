@@ -1,21 +1,23 @@
-# buu
+# Buu Agents Harness
 
 [![Round pink buu mascot laughing in a purple cape](docs/images/buu-avatar.webp)](docs/images/buu.png)
 
-A small terminal coding agent in the style of [pi](https://github.com/badlogic/pi-mono),
-built on the [Strands](https://github.com/strands-agents/harness-sdk) Rust harness
-(`strands` and `strands-harness`, pinned to `=0.1.0`, a developer preview).
+A minimal Rust-based coding agent built on the
+[Strands harness SDK](https://github.com/strands-agents/harness-sdk). Both `strands`
+and `strands-harness` are pinned to `=0.1.0` (developer preview).
 
-Tools: `read`, `write`, `edit`, `shell`, plus any MCP server you configure.
-Sessions are saved to `.agent/sessions` and can be resumed.
+## Overview
+
+- Tools: `read`, `write`, `edit` and `shell`, plus any MCP server you configure.
+- Sessions are saved to `.agent/sessions` and can be resumed.
 
 ## Install
 
 From a checkout, with Rust 1.96 or newer:
 
 ```bash
-scripts/install.sh     # builds with cargo and installs to /usr/local/bin or ~/.local/bin
-cargo install --path . # or let cargo choose the place (~/.cargo/bin)
+cargo install --path . # let cargo choose the place (~/.cargo/bin)
+scripts/install.sh     # or builds with cargo and installs to /usr/local/bin or ~/.local/bin
 ```
 
 `scripts/install.sh --help` lists the options. `--dir` picks the install directory.
@@ -25,13 +27,17 @@ from a checkout for now.
 
 ## Run in a container
 
-The `Containerfile` builds an image with buu, `bash`, `git` and the CA certificates.
-Build it with podman, then run it in your project:
+The `Containerfile` builds a custom image with buu, `bash`, `git` and the CA
+certificates. Build it with podman, then run it in your project:
 
 ```bash
 podman build --tag buu .
-podman run --rm -it --userns=keep-id:uid=1000,gid=1000 \
-    --volume "${PWD}:/work:Z" --env ANTHROPIC_API_KEY buu
+
+podman run --rm -it \
+  --userns=keep-id:uid=1000,gid=1000 \
+  --volume "${PWD}:/work:Z" \
+  --env ANTHROPIC_API_KEY \
+  buu
 ```
 
 The project is mounted at `/work`, so buu saves sessions in your `.agent/sessions` and
@@ -45,10 +51,10 @@ option does not work in the container.
 ```bash
 export ANTHROPIC_API_KEY=... # or use AWS credentials for Bedrock
 
-buu                                 # interactive UI
-buu "fix the failing test"          # interactive, with a first prompt
+buu                                 # interactive TUI
+buu "fix the failing test"          # interactive TUI, with an initial prompt
 buu -p "summarise this repo" --yolo # print the answer and exit
-buu --json -p "..." --yolo          # one JSON event per line
+buu -p "..." --yolo --json          # one JSON event per line
 buu --rpc                           # JSON lines over stdin/stdout
 buu --tools ./my-tools              # extra command-line tools
 buu --sandbox                       # shell runs in bubblewrap
@@ -64,6 +70,9 @@ the harness default (Bedrock).
 
 | Option                 | What it does                                                                 |
 | ---------------------- | ---------------------------------------------------------------------------- |
+| `--config <file>`      | Config file. The default is `~/.config/buu/config.toml`                      |
+| `-m`, `--model <name>` | Model as `provider/name`. Also set by `BUU_MODEL`                            |
+| `--yolo`               | Run tools without asking. Print and JSON modes need it for `shell` and edits |
 | `-p`, `--print`        | Run the prompt, print the answer, and exit                                   |
 | `--json`               | Run the prompt, print one JSON event per line, and exit                      |
 | `--rpc`                | Read and write JSON lines on stdin and stdout                                |
@@ -71,23 +80,20 @@ the harness default (Bedrock).
 | `--resume <id>`        | Resume a session by id                                                       |
 | `--list-sessions`      | List saved sessions and exit. Add `--tree` to nest forks under their parents |
 | `--no-session`         | Do not save the session                                                      |
-| `-m`, `--model <name>` | Model as `provider/name`. Also set by `BUU_MODEL`                            |
-| `--yolo`               | Run tools without asking. Print and JSON modes need it for `shell` and edits |
-| `--sandbox`            | Run `shell` commands in bubblewrap                                           |
 | `--mcp <file>`         | JSON file that lists MCP servers                                             |
 | `--skills <dir>`       | Extra skills directory. Repeat the option for more than one                  |
 | `--tools <dir>`        | Directory of command-line tools. Repeat to add more directories              |
-| `--config <file>`      | Config file. The default is `~/.config/buu/config.toml`                      |
+| `--sandbox`            | Run `shell` commands in bubblewrap                                           |
 
 ## Approvals
 
 `read` always runs. `write`, `edit` and `shell` need approval.
 
-| Mode        | Behaviour                                                           |
-| ----------- | ------------------------------------------------------------------- |
-| Interactive | Asks `y`/`n` in the UI                                              |
-| RPC         | Sends an `approval_request` event and waits for an `approval` reply |
-| Print, JSON | Denies, because nobody can answer. Use `--yolo` to allow            |
+| Mode            | Behaviour                                                           |
+| --------------- | ------------------------------------------------------------------- |
+| Interactive TUI | Asks `y`/`n` in the UI                                              |
+| Print, JSON     | Denies, because nobody can answer. Use `--yolo` to allow            |
+| RPC             | Sends an `approval_request` event and waits for an `approval` reply |
 
 `--yolo` (or `approval = "off"` in the config) turns approvals off. Approval is
 per tool, not per path.
@@ -126,26 +132,26 @@ If the summary fails or is cut off, the history stays as it was.
 Any other `/name args` runs `~/.config/buu/prompts/<name>.md`, with `$ARGUMENTS`
 and `$1`..`$9` filled in.
 
-## Config
+## Configuration
 
 `~/.config/buu/config.toml` (all keys optional, unknown keys are rejected, and
 secrets do not belong here):
 
 ```toml
 model = "anthropic/claude-opus-5-5"
-mcp_servers = "/home/me/.config/buu/mcp.json"   # {"name": {...}} map
-skills = ["/home/me/skills"]
-approval = "ask"                                 # or "off"
 instructions = "Extra text added to the system prompt."
-protect = [".env", ".git", "~/.ssh"]             # never read, written or edited
-sandbox = false                                  # run shell commands in bubblewrap
-sandbox_rw = ["~/.cargo"]                        # extra writable paths in the sandbox
-sandbox_offline = false                          # true cuts the network in the sandbox
-policy = "~/.config/buu/policy.cedar"            # Cedar policy for tool calls, see below
-subagent = true                                  # false removes the subagent tool
-monty = true                                     # false removes programmatic_tool_caller
-theme = "catppuccin-mocha"                       # interactive UI colours, see /theme
-sidebar = true                                   # false hides the sidebar
+theme = "catppuccin-mocha"                         # interactive UI colours, see /theme
+sidebar = true                                     # false hides the sidebar
+approval = "ask"                                   # or "off"
+subagent = true                                    # false removes the subagent tool
+monty = true                                       # false removes programmatic_tool_caller
+sandbox = false                                    # run shell commands in bubblewrap
+sandbox_offline = false                            # true cuts the network in the sandbox
+sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
+protect = [".env", ".env.prod", ".git", "~/.ssh"]  # never read, written or edited
+skills = ["/home/<user>/skills"]
+mcp_servers = "/home/<user>/.config/buu/mcp.json"  # {"name": {...}} map
+policy = "~/.config/buu/policy.cedar"              # Cedar policy for tool calls, see below
 ```
 
 buu loads the `AGENTS.md` of the working directory. Inside a git repository it also loads
