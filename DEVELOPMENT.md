@@ -20,14 +20,14 @@ Coding agents start with [AGENTS.md](AGENTS.md).
 | `shfmt`      | Shell formatting                                 | `.editorconfig`                                                    |
 | `typos`      | Spelling in code and docs                        | `.typos.toml`                                                      |
 | `vale` 3.29+ | Prose in the Markdown files and commit messages  | `.vale.ini`, `.vale-commit.ini`, `.github/styles/`                 |
-| `gitleaks`   | Leaked secrets (`just secrets`)                  | `.gitleaks.toml`                                                   |
+| `gitleaks`   | Leaked secrets (`just lint-secrets`)             | `.gitleaks.toml`                                                   |
 | `git-cliff`  | The changelog                                    | `cliff.toml`                                                       |
 | `prek`       | Git hooks                                        | `prek.toml`                                                        |
 | `hadolint`   | The Containerfile                                | none                                                               |
 | `oxfmt`      | JSON formatting                                  | `.oxfmtrc.json`                                                    |
 | `oxlint`     | JavaScript and TypeScript (none yet)             | `.oxlintrc.json`                                                   |
 | `ls-lint`    | File and directory names                         | `.ls-lint.yml`                                                     |
-| `podman`     | Building the image (`just container-build` only) | `Containerfile`, `.dockerignore`                                   |
+| `podman`     | Building the image (`just build-container` only) | `Containerfile`, `.dockerignore`                                   |
 
 `.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` set the formatting
 and lint rules for the whole repository.
@@ -48,7 +48,7 @@ Run `just` to list every recipe. The ones you use most:
 | `just acceptance`          | Live check against a real provider. It makes real API calls and needs a key |
 | `just startup`             | Time an agent build and one scripted run (release build)                    |
 | `just bench-tui`           | Time the first frame and the first keystroke of the UI (release build)      |
-| `just secrets`             | Scan the working tree for secrets. `secrets-history` scans the history      |
+| `just lint-secrets`        | Scan the working tree for secrets. `secrets-history` scans the history      |
 | `just changelog`           | Write `CHANGELOG.md`                                                        |
 
 ## Project layout
@@ -223,7 +223,7 @@ so they show up but do not block.
 
 ## Secrets
 
-`gitleaks` runs on commit and through `just secrets`. `.gitleaks.toml` extends the
+`gitleaks` runs on commit and through `just lint-secrets`. `.gitleaks.toml` extends the
 default rules, which cover Anthropic and Bedrock keys from gitleaks 8.30, so keep
 gitleaks and the hook revision in `prek.toml` recent. It skips `target/`, `.agent/`,
 the lint caches and `Cargo.lock`. Keep keys in the environment. A key file such as
@@ -247,7 +247,7 @@ licenses.
 ## Container image
 
 The `Containerfile` builds a small runtime image: the `buu` binary, `bash`, `git` and
-the CA certificates, running as user `1000:1000` in `/work`. `just container-build`
+the CA certificates, running as user `1000:1000` in `/work`. `just build-container`
 builds it with podman. The build has two stages on Amazon Linux 2023. The first
 installs Rust with rustup, whose `RUST_VERSION` must be at least the `rust-version` in
 `Cargo.toml`, and compiles with cache mounts. The second copies the binary onto the

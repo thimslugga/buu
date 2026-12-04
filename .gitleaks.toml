@@ -1,5 +1,5 @@
 # gitleaks: secret scanning. https://github.com/gitleaks/gitleaks
-# Used by the `gitleaks` hook in prek.toml and by `just secrets`.
+# Used by the `gitleaks` hook in prek.toml and by `just lint-secrets`.
 #
 # The default ruleset covers what this project handles: Anthropic API keys,
 # Anthropic admin keys and Amazon Bedrock API keys (tested with v8.30.1).

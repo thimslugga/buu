@@ -1,11 +1,11 @@
 # buu: project tasks. Run `just` to list them.
 # Needs: cargo, cargo-deny, rumdl, ryl, shellcheck, shfmt, typos, prek, git-cliff,
-# hadolint, oxfmt, oxlint, ls-lint, gitleaks (`just secrets` only; the prek hook builds its own copy), vale
-# (`just lint-prose`), and podman (`just container-build` and `just cross` only).
+# hadolint, oxfmt, oxlint, ls-lint, gitleaks (`just lint-secrets` only; the prek hook builds its own copy), vale
+# (`just lint-prose`), and podman (`just build-container` and `just cross` only).
 
-set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
 set dotenv-load := false
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
 bin := "target/debug/buu"
 
@@ -35,20 +35,20 @@ build-dev:
 cross target='x86_64-unknown-linux-gnu':
     CROSS_CONTAINER_ENGINE=podman cross build --release --locked --target {{target}}
 
-# Install buu into ~/.cargo/bin.
-[group('build')]
-install:
-    cargo install --path . --locked
-
 # Build the container image with podman. The result is tagged `buu`.
 [group('build')]
-container-build:
+build-container:
     podman build --tag buu --file Containerfile .
 
 # Build the API docs.
 [group('build')]
-doc:
+build-docs:
     cargo doc --no-deps
+
+# Install buu into ~/.cargo/bin.
+[group('build')]
+install:
+    cargo install --path . --locked
 
 # Run buu. Example: just run -p "list the files" --yolo
 [group('build')]
@@ -179,7 +179,7 @@ lint-prose *args:
 
 # Scan the working tree for secrets (needs gitleaks on PATH).
 [group('lint')]
-secrets:
+lint-secrets:
     gitleaks dir . --redact --no-banner
 
 # Scan the whole git history for secrets.
