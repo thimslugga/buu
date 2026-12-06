@@ -12,6 +12,9 @@ use serde::Deserialize;
 pub struct Config {
     /// `provider/name` model string.
     pub model: Option<String>,
+    /// Reasoning effort of the model: `auto` (default), `off`, `minimal`, `low`,
+    /// `medium`, `high`, `xhigh` or `max`.
+    pub effort: Option<String>,
     /// JSON file listing MCP servers.
     pub mcp_servers: Option<PathBuf>,
     /// Extra skill directories.
@@ -35,6 +38,8 @@ pub struct Config {
     /// Offer the `programmatic_tool_caller` tool, which runs Python in the Monty
     /// interpreter. On by default.
     pub monty: Option<bool>,
+    /// Offer the `todo_write` tool, with which the model keeps a task list. On by default.
+    pub todos: Option<bool>,
     /// Colour theme of the interactive UI. `/theme` lists the names.
     pub theme: Option<String>,
     /// Show the sidebar in the interactive UI. On by default.
@@ -136,13 +141,24 @@ mod tests {
     #[test]
     fn parses_all_fields() {
         let c = Config::parse(
-            "model = \"anthropic/x\"\nmcp_servers = \"/m.json\"\nskills = [\"/s\"]\napproval = \"off\"\ninstructions = \"hi\"\nprotect = [\".env\"]\n",
+            "model = \"anthropic/x\"\neffort = \"high\"\nmcp_servers = \"/m.json\"\nskills = [\"/s\"]\napproval = \"off\"\ninstructions = \"hi\"\nprotect = [\".env\"]\n",
         )
         .unwrap();
         assert_eq!(c.model.as_deref(), Some("anthropic/x"));
+        assert_eq!(c.effort.as_deref(), Some("high"));
         assert_eq!(c.skills, [PathBuf::from("/s")]);
         assert_eq!(c.approval.as_deref(), Some("off"));
         assert_eq!(c.protect, [".env"]);
+    }
+
+    #[test]
+    fn the_optional_tools_can_be_turned_off() {
+        let c = Config::parse("subagent = false\nmonty = false\ntodos = false\n").unwrap();
+        assert_eq!(
+            (c.subagent, c.monty, c.todos),
+            (Some(false), Some(false), Some(false))
+        );
+        assert_eq!(Config::default().todos, None);
     }
 
     #[test]

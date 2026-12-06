@@ -56,6 +56,7 @@ buu "fix the failing test"          # interactive TUI, with an initial prompt
 buu -p "summarise this repo" --yolo # print the answer and exit
 buu -p "..." --yolo --json          # one JSON event per line
 buu --rpc                           # JSON lines over stdin/stdout
+buu --acp                           # Agent Client Protocol, for editors
 buu --tools ./my-tools              # extra command-line tools
 buu --sandbox                       # shell runs in bubblewrap
 buu -c                              # continue the last session
@@ -66,16 +67,23 @@ The model is `--model`, then `BUU_MODEL`, then `model` in the config file. With
 none set, `buu` uses Anthropic when `ANTHROPIC_API_KEY` is set, and otherwise
 the harness default (Bedrock).
 
+The reasoning effort is `--effort`, then `BUU_EFFORT`, then `effort` in the config
+file. The levels are `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and
+`max`. The default is `auto`, the level the model's vendor uses. buu stops at start-up
+when the provider doesn't support the level.
+
 ### Options
 
 | Option                 | What it does                                                                 |
 | ---------------------- | ---------------------------------------------------------------------------- |
 | `--config <file>`      | Config file. The default is `~/.config/buu/config.toml`                      |
 | `-m`, `--model <name>` | Model as `provider/name`. Also set by `BUU_MODEL`                            |
+| `--effort <level>`     | Reasoning effort of the model. Also set by `BUU_EFFORT`                      |
 | `--yolo`               | Run tools without asking. Print and JSON modes need it for `shell` and edits |
 | `-p`, `--print`        | Run the prompt, print the answer, and exit                                   |
 | `--json`               | Run the prompt, print one JSON event per line, and exit                      |
 | `--rpc`                | Read and write JSON lines on stdin and stdout                                |
+| `--acp`                | Serve the Agent Client Protocol on stdin and stdout, for editors             |
 | `-c`, `--continue`     | Continue the most recent session in this directory                           |
 | `--resume <id>`        | Resume a session by id                                                       |
 | `--list-sessions`      | List saved sessions and exit. Add `--tree` to nest forks under their parents |
@@ -94,6 +102,7 @@ the harness default (Bedrock).
 | Interactive TUI | Asks `y`/`n` in the UI                                              |
 | Print, JSON     | Denies, because nobody can answer. Use `--yolo` to allow            |
 | RPC             | Sends an `approval_request` event and waits for an `approval` reply |
+| ACP             | Sends `session/request_permission` and waits for the editor's reply |
 
 `--yolo` (or `approval = "off"` in the config) turns approvals off. Approval is
 per tool, not per path.
@@ -139,12 +148,14 @@ secrets do not belong here):
 
 ```toml
 model = "anthropic/claude-opus-5-5"
+effort = "auto"                                    # reasoning effort, see Usage
 instructions = "Extra text added to the system prompt."
 theme = "catppuccin-mocha"                         # interactive UI colours, see /theme
 sidebar = true                                     # false hides the sidebar
 approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller
+todos = true                                       # false removes todo_write
 sandbox = false                                    # run shell commands in bubblewrap
 sandbox_offline = false                            # true cuts the network in the sandbox
 sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
@@ -160,6 +171,11 @@ gets the rules of its repository as well as its own. The search stops at the
 repository root, and a link that leaves the repository is skipped. Where two files
 disagree, the model is told to follow the one nearer to the working directory.
 
+Put your own rules for a project in `AGENTS.local.md` and keep the file out of version
+control. buu loads it from the working directory and, inside a git repository, from
+each directory up to the repository root. It comes after the `AGENTS.md` beside it, and
+the model is told to follow it where the two disagree.
+
 ## Helper agents and Monty programs
 
 Besides `read`, `write`, `edit` and `shell`, the model has these tools:
@@ -171,6 +187,9 @@ Besides `read`, `write`, `edit` and `shell`, the model has these tools:
   [Monty](https://github.com/pydantic/monty) interpreter. The code calls the other tools
   as functions, and only what it prints comes back. The interpreter has no file, network
   or process access of its own.
+- `todo_write` keeps a to-do list for work that takes several steps. The sidebar shows
+  the list, and the model sees it again every ten model calls. The list is saved with
+  the session. buu doesn't ask before the model changes it.
 
 Approvals, protected paths, the shell sandbox and the Cedar policy apply to every call a
 helper or a program makes. buu doesn't ask before it starts a helper or a program.
@@ -191,15 +210,29 @@ input is in `context.input`. A call runs only when a rule permits it. An example
 ```cedar
 permit(principal, action == Action::"read", resource);
 permit(principal, action == Action::"subagent", resource);
+permit(principal, action == Action::"todo_write", resource);
 permit(principal, action == Action::"shell", resource)
 when { context.input.command like "cargo *" };
 ```
+
+The [`policies`](policies) directory has longer examples:
+
+- `read-only.cedar` lets the agent read, plan and delegate. It denies `write`, `edit`
+  and `shell`.
+- `cargo-project.cedar` allows edits under `src`, `tests` and `docs`, and the shell
+  commands `cargo` and read-only `git`.
+- `deny-list.cedar` allows every call except a list of commands and files.
+
+The `.dw` files there are [Dogwood](https://github.com/dogwood-policy/dogwood) policies,
+which add rules over earlier calls, such as an edit only after a read of the same file.
+buu doesn't load them yet.
 
 The policy combines with approvals by mode:
 
 | Mode             | What happens to a call                                        |
 | ---------------- | ------------------------------------------------------------- |
 | Interactive, RPC | The policy filters, then buu asks you about what it permits   |
+| ACP              | The policy filters, then the editor asks you about the rest   |
 | `--yolo`         | The policy alone decides                                      |
 | Print, JSON      | The policy alone decides, in place of the denial of all edits |
 
@@ -212,8 +245,8 @@ One JSON object per line.
 - **In:** `prompt` (`text`), `cancel`, `model` (`model`), `new_session`, `resume`
   (`id`), `fork`, `compact`, `approval` (`id`, `approve`), `shutdown`.
 - **Out:** `ready` (`session`), the events `text`, `tool_start`, `tool_end`,
-  `usage`, `done`, `cancelled`, `error` and `notice`, and `approval_request` (`id`,
-  `prompt`).
+  `usage`, `todos`, `done`, `cancelled`, `error` and `notice`, and `approval_request`
+  (`id`, `prompt`).
 
 The `output` of a `tool_end` holds at most about 4,000 characters. A longer output keeps
 its start and its end, with a line between them that counts what was left out. For
@@ -228,7 +261,47 @@ of the file. `usage` reports the tokens of one model call: `input`, `output`,
 `cache_read`, `cache_write`, `total`, `context_window` and `ms`. `--json` prints the
 same events.
 
+A `todos` event has `items`, the model's whole to-do list after a change. Each item has
+`content`, `active_form` (the wording while in progress) and `status`: `pending`,
+`in_progress` or `completed`. An empty list means the model cleared it.
+
 A bad input line gets an `error` reply and the server keeps running.
+
+## Editors (ACP)
+
+`buu --acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com/protocol/overview),
+version 1: JSON-RPC over stdin and stdout, one message per line. An editor with ACP
+support starts buu as a subprocess. In Zed, add this to `settings.json`:
+
+```json
+{
+  "agent_servers": {
+    "buu": {
+      "type": "custom",
+      "command": "buu",
+      "args": [
+        "--acp"
+      ],
+      "env": {}
+    }
+  }
+}
+```
+
+buu answers `initialize`, `session/new`, `session/load`, `session/prompt` and
+`session/cancel`. During
+a prompt it sends text, tool calls and tool results as `session/update` messages. It asks
+for approval with `session/request_permission`, with the options to allow or to reject
+the call once. `--yolo` turns the requests off. The model's to-do list goes out as a
+`plan` update.
+
+Limits of this first version:
+
+- buu works in the directory that `session/new` names. One process serves one directory.
+- `session/load` takes the id of a session saved in `.agent/sessions` of that directory
+  and replays its conversation. A replayed `write` or `edit` has no diff.
+- It ignores the MCP servers that the editor passes. Use `--mcp` or the config file.
+- A prompt holds text and resource links, and the model gets each link as its URI.
 
 ## Exit codes
 

@@ -34,6 +34,7 @@ use crate::extension::Extension;
 
 /// Longest stdout kept, in bytes.
 const MAX_OUTPUT: usize = 64 * 1024;
+
 /// Names the harness already uses.
 const RESERVED: &[&str] = &[
     "shell",

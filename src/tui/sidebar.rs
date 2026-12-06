@@ -1,5 +1,5 @@
-//! The sidebar: session state, context use, token speed, cache hits, and the MCP
-//! servers and skills in use.
+//! The sidebar: session state, context use, token speed, cache hits, the model's
+//! to-do list, and the MCP servers and skills in use.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -11,6 +11,7 @@ use super::num::ratio;
 use super::text::{clip, width};
 use super::theme::Theme;
 use super::{App, Stats};
+use crate::driver::{Todo, TodoStatus};
 
 /// Columns the sidebar takes of a terminal `total` columns wide. 0 hides it.
 pub fn width_for(total: u16) -> u16 {
@@ -212,6 +213,72 @@ fn section(title: &str, names: &[String], max: usize, w: usize, t: &Theme) -> Ve
     rows
 }
 
+/// The model's to-do list under a title that counts the finished items, in at most
+/// `max` rows below the title. A list too long for that leaves out finished items
+/// from its start, then the items at its end, and says how many of each.
+fn todo_rows(todos: &[Todo], max: usize, w: usize, t: &Theme) -> Vec<Line<'static>> {
+    let dim = Style::new().fg(t.dim);
+    let done = todos
+        .iter()
+        .filter(|todo| todo.status == TodoStatus::Completed)
+        .count();
+    let mut rows = vec![Line::from(vec![
+        Span::styled(
+            "TODO",
+            Style::new().fg(t.accent).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" · {done}/{}", todos.len()), dim),
+    ])];
+
+    let skipped = if todos.len() > max {
+        let leading_done = todos
+            .iter()
+            .take_while(|todo| todo.status == TodoStatus::Completed)
+            .count();
+        // One row goes to the line that counts them.
+        leading_done.min(todos.len() + 1 - max)
+    } else {
+        0
+    };
+    let rest = &todos[skipped..];
+    let room = max.saturating_sub(usize::from(skipped > 0));
+    let shown = if rest.len() > room {
+        room.saturating_sub(1)
+    } else {
+        rest.len()
+    };
+    if skipped > 0 {
+        rows.push(Line::styled(format!("  ✓ {skipped} done"), dim));
+    }
+    for todo in &rest[..shown] {
+        let (mark, mark_style, label, style) = match todo.status {
+            TodoStatus::Completed => ("✓ ", Style::new().fg(t.ok), &todo.content, dim),
+            TodoStatus::InProgress => {
+                // What is happening now, when the model gave that wording.
+                let label = if todo.active_form.is_empty() {
+                    &todo.content
+                } else {
+                    &todo.active_form
+                };
+                let bold = Style::new().fg(t.text).add_modifier(Modifier::BOLD);
+                ("▸ ", Style::new().fg(t.accent), label, bold)
+            }
+            TodoStatus::Pending => ("○ ", dim, &todo.content, Style::new().fg(t.text)),
+        };
+        rows.push(Line::from(vec![
+            Span::styled(mark, mark_style),
+            Span::styled(clip(label, w.saturating_sub(2)), style),
+        ]));
+    }
+    if shown < rest.len() {
+        rows.push(Line::styled(
+            format!("  … {} more", rest.len() - shown),
+            dim,
+        ));
+    }
+    rows
+}
+
 /// Draws the sidebar into `area`.
 pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     let t = &app.theme;
@@ -257,7 +324,18 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
         .into_iter()
         .filter(|(_, names)| !names.is_empty())
         .collect();
-    let free = usize::from(inner.height).saturating_sub(rows.len() + 2);
+    let mut free = usize::from(inner.height).saturating_sub(rows.len() + 2);
+
+    // The to-do list comes first. Beside other lists it takes at most half the rows.
+    let budget = if lists.is_empty() { free } else { free / 2 };
+    // A blank row and the title come before the items.
+    let max = budget.saturating_sub(2).min(app.todos.len());
+    if max >= 2 || (max == 1 && app.todos.len() == 1) {
+        let todo = todo_rows(&app.todos, max, w, t);
+        free = free.saturating_sub(todo.len() + 1);
+        rows.push(Line::default());
+        rows.extend(todo);
+    }
     if !lists.is_empty() {
         let each = (free / lists.len()).saturating_sub(2);
         for (title, names) in lists {
@@ -300,6 +378,56 @@ mod tests {
         assert_eq!(sparkline(&[0.0, 50.0, 100.0], 10), "▁▅█");
         assert_eq!(sparkline(&[100.0, 1.0, 100.0], 2), "▁█");
         assert_eq!(sparkline(&[], 4), "");
+    }
+
+    fn todo(content: &str, status: TodoStatus) -> Todo {
+        Todo {
+            content: content.into(),
+            active_form: format!("Doing {content}"),
+            status,
+        }
+    }
+
+    /// The rows as text, without the title.
+    fn todo_text(todos: &[Todo], max: usize) -> Vec<String> {
+        todo_rows(todos, max, 30, &Theme::default())
+            .iter()
+            .skip(1)
+            .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_long_todo_list_keeps_the_item_in_progress_in_view() {
+        use TodoStatus::{Completed, InProgress, Pending};
+        let todos = [
+            todo("a", Completed),
+            todo("b", Completed),
+            todo("c", Completed),
+            todo("d", InProgress),
+            todo("e", Pending),
+            todo("f", Pending),
+        ];
+        // Everything fits.
+        assert_eq!(
+            todo_text(&todos, 6),
+            ["✓ a", "✓ b", "✓ c", "▸ Doing d", "○ e", "○ f"]
+        );
+        // Finished items at the start go first.
+        assert_eq!(
+            todo_text(&todos, 4),
+            ["  ✓ 3 done", "▸ Doing d", "○ e", "○ f"]
+        );
+        // Then the end of the list.
+        assert_eq!(
+            todo_text(&todos, 3),
+            ["  ✓ 3 done", "▸ Doing d", "  … 2 more"]
+        );
+        // Nothing finished to leave out: only the end goes.
+        assert_eq!(todo_text(&todos[3..], 2), ["▸ Doing d", "  … 2 more"]);
+        for max in 2..=6 {
+            assert!(todo_text(&todos, max).len() <= max, "max={max}");
+        }
     }
 
     #[test]

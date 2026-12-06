@@ -1,0 +1,51 @@
+// Test before commit: `git commit` is refused unless `cargo test` ran within the
+// last 30 minutes and no file changed after that run.
+//
+// buu does not load `.dw` files. This file is for the Strands SDK's
+// `DogwoodAuthorization`, with the schema generated from buu's tool list.
+
+permit (
+    principal,
+    action in [
+        Action::"read",
+        Action::"write",
+        Action::"edit",
+        Action::"shell",
+        Action::"todo_write"
+    ],
+    resource
+);
+
+// `!A since within W B` reads: B happened in the window, and no A happened after
+// it. The temporal language has no "or", so `edit` and `write` each get a rule.
+// A commit passes only when neither rule applies.
+forbid (
+    principal,
+    action == Action::"shell",
+    resource
+)
+when { context.input.command like "git commit*" }
+unless temporal {
+    !Action::"edit"::response{}
+    since within 30m
+    Action::"shell"::response{ input.command: "cargo test" }
+};
+
+forbid (
+    principal,
+    action == Action::"shell",
+    resource
+)
+when { context.input.command like "git commit*" }
+unless temporal {
+    !Action::"write"::response{}
+    since within 30m
+    Action::"shell"::response{ input.command: "cargo test" }
+};
+
+// Limits to know about:
+// - The command must be exactly `cargo test`. A temporal pattern compares whole
+//   values and has no `like`.
+// - A `response` means the command returned. It does not mean the tests passed:
+//   the output and the exit code are not recorded.
+// - A file changed by a shell command does not count as an edit.

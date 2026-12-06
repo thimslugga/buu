@@ -27,6 +27,10 @@ pub struct Cli {
     #[arg(long)]
     pub rpc: bool,
 
+    /// ACP mode: serve the Agent Client Protocol over stdin and stdout, for editors.
+    #[arg(long, conflicts_with_all = ["print", "json", "rpc", "continue_last", "resume", "prompt"])]
+    pub acp: bool,
+
     /// Continue the most recent session in this directory.
     #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
     pub continue_last: bool,
@@ -50,6 +54,15 @@ pub struct Cli {
     /// Model, as `provider/name`.
     #[arg(short, long, env = "BUU_MODEL")]
     pub model: Option<String>,
+
+    /// Reasoning effort of the model. The default is `auto`: the level the model's vendor uses.
+    #[arg(
+        long,
+        env = "BUU_EFFORT",
+        value_name = "LEVEL",
+        value_parser = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    )]
+    pub effort: Option<String>,
 
     /// Run tools without asking. Required for shell and edits in print and JSON modes.
     #[arg(long)]
@@ -87,6 +100,7 @@ pub enum Mode {
     Print,
     Json,
     Rpc,
+    Acp,
 }
 
 impl Cli {
@@ -97,7 +111,9 @@ impl Cli {
 
     /// Picks the front end. `stdin_is_tty` is passed in so this stays testable.
     pub fn mode(&self, stdin_is_tty: bool) -> Mode {
-        if self.rpc {
+        if self.acp {
+            Mode::Acp
+        } else if self.rpc {
             Mode::Rpc
         } else if self.json {
             Mode::Json
@@ -125,12 +141,15 @@ mod tests {
         assert_eq!(parse(&[]).mode(false), Mode::Print);
         assert_eq!(parse(&["--json", "hi"]).mode(true), Mode::Json);
         assert_eq!(parse(&["--rpc"]).mode(true), Mode::Rpc);
+        assert_eq!(parse(&["--acp"]).mode(false), Mode::Acp);
     }
 
     #[test]
     fn conflicting_flags_rejected() {
         assert!(Cli::try_parse_from(["buu", "--json", "--rpc"]).is_err());
         assert!(Cli::try_parse_from(["buu", "-c", "--resume", "x"]).is_err());
+        assert!(Cli::try_parse_from(["buu", "--acp", "--rpc"]).is_err());
+        assert!(Cli::try_parse_from(["buu", "--acp", "hi"]).is_err());
     }
 
     #[test]
@@ -145,6 +164,16 @@ mod tests {
         assert!(cli.json);
         assert_eq!(cli.model.as_deref(), Some("anthropic/x"));
         assert_eq!(cli.prompt_text(), "fix the bug");
+    }
+
+    #[test]
+    fn effort_takes_a_known_level_only() {
+        assert_eq!(parse(&[]).effort, None);
+        assert_eq!(
+            parse(&["--effort", "xhigh"]).effort.as_deref(),
+            Some("xhigh")
+        );
+        assert!(Cli::try_parse_from(["buu", "--effort", "bogus"]).is_err());
     }
 
     #[test]

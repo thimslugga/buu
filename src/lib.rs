@@ -1,5 +1,6 @@
 //! buu: a pi-style coding agent on the Strands Rust harness.
 
+pub mod acp;
 pub mod cli;
 pub mod cli_tools;
 pub mod commands;
@@ -14,5 +15,7 @@ pub mod service;
 pub mod sessions;
 pub mod tui;
 
-pub use driver::{AgentDriver, Approval, ApprovalRequest, DriverOptions, UiEvent};
+pub use driver::{
+    AgentDriver, Approval, ApprovalRequest, DriverOptions, HistoryItem, Todo, TodoStatus, UiEvent,
+};
 pub use extension::Extension;

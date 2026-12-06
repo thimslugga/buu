@@ -8,6 +8,9 @@
 # buu session and memory state (can contain prompts and file contents)
 .agent/
 
+# A user's own agent instructions
+AGENTS.local.md
+
 # Lint caches
 .rumdl_cache/
 .ryl_cache/

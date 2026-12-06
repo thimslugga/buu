@@ -72,10 +72,11 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 | `driver.rs`      | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
 | `service.rs`     | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
 | `modes.rs`       | Print, JSON and RPC front ends, and the exit codes                                   |
+| `acp.rs`         | ACP front end for editors: JSON-RPC over stdin and stdout                            |
 | `tui.rs`         | The interactive terminal UI: state, keys, layout and the event loop                  |
 | `tui/`           | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
 | `commands.rs`    | Slash commands and prompt templates                                                  |
-| `instructions.rs`| `AGENTS.md` files from the directories above the working directory                   |
+| `instructions.rs`| `AGENTS.md` files from the directories above, and the `AGENTS.local.md` files        |
 | `sessions.rs`    | Listing saved sessions and their forks                                               |
 | `protect.rs`     | The path-protection plugin                                                           |
 | `sandbox.rs`     | Wraps `shell` commands in bubblewrap                                                 |
@@ -123,6 +124,7 @@ run offline and work without an API key.
 
 - `tests/driver.rs`: tools, approvals, sessions, forks, compaction, RPC, and the
   print and JSON modes.
+- `tests/acp.rs`: the ACP front end, driven over an in-memory pipe as an editor drives it.
 - `tests/mcp_skills.rs`: a real stdio MCP server (`tests/fixtures/mcp_fake.py`, needs
   `python3`) and skills loaded from a directory.
 - `tests/agents.rs`: helper agents, Monty programs and Cedar policies. A helper runs

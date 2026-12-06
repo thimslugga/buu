@@ -13,10 +13,13 @@ The first ideas on this list are built:
 - Compaction that keeps recent turns. `/compact` summarizes the older turns and keeps
   the last two prompts and what follows them. A failed or truncated summary leaves the history as it was.
 - Project instructions from parent directories. Inside a git repository, buu loads the
-  `AGENTS.md` files from the repository root down to the working directory.
+  `AGENTS.md` files from the repository root down to the working directory. It also
+  loads a user's own `AGENTS.local.md` files.
+- ACP support, first milestone. `buu --acp` serves the Agent Client Protocol for
+  editors. [What is left](#acp-support)
 
-The ideas that remain wait for a need: request identifiers in RPC when a client asks for
-them, and the ACP adapter after v1.
+The idea that remains waits for a need: request identifiers in RPC when a client asks for
+them.
 
 ## Identify prompts in stdio RPC
 
@@ -38,17 +41,21 @@ Add an agent front end that speaks the Agent Client Protocol (ACP) over
 JSON-RPC and reuses buu's driver. Preserve the existing
 `--rpc` format for scripts. [Protocol overview](https://agentclientprotocol.com/protocol/overview)
 
-For the first milestone, negotiate the protocol version with `initialize`
-and create a session in the client's working directory with `session/new`.
-Stream text and tool updates during `session/prompt`. Route approval requests
-through `session/request_permission` and honor `session/cancel`. Advertise
-session loading only after the adapter can restore a session.
-
-Test with a stdio client and a scripted model. Verify that text arrives before
-the prompt response, that denying a write leaves the file intact, and that
-cancelling a turn returns the cancelled stop reason. Send another prompt on
-the same session to check that it remains usable.
+The first milestone is built in [`src/acp.rs`](../../src/acp.rs). `initialize` answers
+with protocol version 1, and `session/new` creates a session in the client's working
+directory. `session/load` restores a saved session and replays its conversation.
+`session/prompt` streams text and tool updates. Approval requests go through
+`session/request_permission`, and `session/cancel` ends the turn with the
+cancelled stop reason. [`tests/acp.rs`](../../tests/acp.rs) checks each of these
+with a scripted model. No editor has driven it yet.
 [Prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn)
+
+Left for later milestones:
+
+- Start the MCP servers that the client passes with a session.
+- Serve sessions in more than one directory from one process. buu reads the
+  process working directory in the driver, the sandbox and the path protection.
+- Send usage numbers and file diffs in the protocol's own formats.
 
 ## Later milestones
 

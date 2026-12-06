@@ -1,0 +1,34 @@
+// Read before edit: the agent can change a file only after it read that same
+// file within the last hour.
+//
+// Dogwood is Cedar plus `when temporal { .. }` conditions over earlier calls.
+// buu does not load `.dw` files. This file is for the Strands SDK's
+// `DogwoodAuthorization`, with the schema generated from buu's tool list.
+//
+// Each allowed call is recorded twice: as a `request` when it is decided, and as
+// a `response` (or an `error`) when the tool returns. Only the tool input is
+// recorded, never the output.
+
+permit (
+    principal,
+    action in [Action::"read", Action::"todo_write"],
+    resource
+);
+
+// `input.path: context.input.path` pins the earlier read to the path of this edit.
+permit (
+    principal,
+    action == Action::"edit",
+    resource
+)
+when temporal {
+    formerly within 1h Action::"read"::response{ input.path: context.input.path }
+};
+
+// `write` replaces a whole file, and the policy cannot tell a new file from an
+// existing one. This example allows it. `shell` has no rule and stays denied.
+permit (
+    principal,
+    action == Action::"write",
+    resource
+);

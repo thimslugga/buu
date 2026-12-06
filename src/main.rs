@@ -40,52 +40,29 @@ async fn run(cli: Cli) -> i32 {
     }
 
     let mode = cli.mode(std::io::stdin().is_terminal());
+    if mode == Mode::Acp {
+        return serve_acp(cli, cfg).await;
+    }
     let (prompt, session_id) = match (read_prompt(&cli, mode), pick_session(&cli, &session_root)) {
         (Ok(prompt), Ok(id)) => (prompt, id),
         (Err(code), _) | (_, Err(code)) => return code,
     };
 
     // Approvals: interactive modes ask; print and JSON deny unless --yolo.
-    let yolo = cli.yolo || cfg.approval.as_deref() == Some("off");
     let (appr_tx, appr_rx) = mpsc::unbounded_channel();
-    let approval = match (yolo, mode) {
+    let approval = match (yolo(&cli, &cfg), mode) {
         (true, _) => Approval::Off,
-        (false, Mode::Interactive | Mode::Rpc) => Approval::Ask(appr_tx),
+        (false, Mode::Interactive | Mode::Rpc | Mode::Acp) => Approval::Ask(appr_tx),
         (false, Mode::Print | Mode::Json) => Approval::Deny,
     };
 
-    let model = cli.model.clone().or(cfg.model.clone()).or_else(|| {
-        // The harness default is Bedrock; prefer Anthropic when only its key is present.
-        std::env::var_os("ANTHROPIC_API_KEY").map(|_| DEFAULT_ANTHROPIC_MODEL.to_owned())
-    });
-    let mut skill_dirs = cfg.skills.clone();
-    skill_dirs.extend(cli.skills.clone());
-    let extensions = match extensions(&cli, &cfg) {
-        Ok(list) => list,
+    let opts = match driver_options(&cli, &cfg, approval, session_id.clone()) {
+        Ok(opts) => opts,
         Err(code) => return code,
     };
-    let mcp_path = cli.mcp.clone().or(cfg.mcp_servers.clone());
-    let (mcp_names, skill_names) = sidebar_names(mcp_path.as_deref(), &skill_dirs);
-    let policy = policy_path(&cli, &cfg);
-    let monty = cfg.monty.unwrap_or(true);
-    let notices = monty_notices(monty);
-    let opts = DriverOptions {
-        model: model.clone(),
-        sessions: !cli.no_session,
-        session_id: Some(session_id.clone()),
-        mcp_servers: mcp_path,
-        skill_dirs,
-        parent_instructions: buu::instructions::render(&buu::instructions::from_parents(
-            &std::env::current_dir().unwrap_or_default(),
-        )),
-        instructions: cfg.instructions.clone(),
-        approval,
-        policy,
-        subagent: cfg.subagent.unwrap_or(true),
-        monty,
-        extensions,
-        ..Default::default()
-    };
+    let model = opts.model.clone();
+    let (mcp_names, skill_names) = sidebar_names(opts.mcp_servers.as_deref(), &opts.skill_dirs);
+    let notices = monty_notices(opts.monty);
     let driver = match AgentDriver::new(opts).await {
         Ok(d) => d,
         Err(e) => {
@@ -112,6 +89,8 @@ async fn run(cli: Cli) -> i32 {
             let stdin = tokio::io::BufReader::new(tokio::io::stdin());
             modes::serve_rpc(svc, appr_rx, session_id, stdin, tokio::io::stdout()).await
         }
+        // Handled before the driver is built.
+        Mode::Acp => exit::USAGE,
         Mode::Interactive => {
             let opts = tui::Options {
                 model: model.unwrap_or_else(|| "bedrock (default)".into()),
@@ -134,6 +113,114 @@ async fn run(cli: Cli) -> i32 {
             }
         }
     }
+}
+
+/// True when tools run without asking: `--yolo`, or `approval = "off"` in the config.
+fn yolo(cli: &Cli, cfg: &Config) -> bool {
+    cli.yolo || cfg.approval.as_deref() == Some("off")
+}
+
+/// The driver options from the command line and the config. Paths that depend on
+/// the working directory are resolved against the current one.
+fn driver_options(
+    cli: &Cli,
+    cfg: &Config,
+    approval: Approval,
+    session_id: String,
+) -> Result<DriverOptions, i32> {
+    let model = cli.model.clone().or(cfg.model.clone()).or_else(|| {
+        // The harness default is Bedrock; prefer Anthropic when only its key is present.
+        std::env::var_os("ANTHROPIC_API_KEY").map(|_| DEFAULT_ANTHROPIC_MODEL.to_owned())
+    });
+    let mut skill_dirs = cfg.skills.clone();
+    skill_dirs.extend(cli.skills.clone());
+    Ok(DriverOptions {
+        model,
+        effort: cli.effort.clone().or(cfg.effort.clone()),
+        sessions: !cli.no_session,
+        session_id: Some(session_id),
+        mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
+        skill_dirs,
+        parent_instructions: buu::instructions::render(&buu::instructions::load(
+            &std::env::current_dir().unwrap_or_default(),
+        )),
+        instructions: cfg.instructions.clone(),
+        approval,
+        policy: policy_path(cli, cfg),
+        subagent: cfg.subagent.unwrap_or(true),
+        monty: cfg.monty.unwrap_or(true),
+        todos: cfg.todos.unwrap_or(true),
+        extensions: extensions(cli, cfg)?,
+        ..Default::default()
+    })
+}
+
+/// Serves the Agent Client Protocol on stdin and stdout. Each `session/new`
+/// moves the process to the client's directory and builds an agent there.
+async fn serve_acp(mut cli: Cli, cfg: Config) -> i32 {
+    // The working directory changes, so paths from the command line are fixed now.
+    let fix = |p: &mut PathBuf| {
+        if let Ok(abs) = std::path::absolute(&*p) {
+            *p = abs;
+        }
+    };
+    cli.mcp.iter_mut().for_each(fix);
+    cli.policy.iter_mut().for_each(fix);
+    cli.skills.iter_mut().for_each(fix);
+    cli.tools.iter_mut().for_each(fix);
+    let shared = std::sync::Arc::new((cli, cfg));
+
+    let new_session =
+        move |cwd: PathBuf, saved: Option<String>, approvals: mpsc::UnboundedSender<_>| {
+            let shared = shared.clone();
+            async move {
+                let (cli, cfg) = &*shared;
+                std::env::set_current_dir(&cwd)
+                    .map_err(|e| format!("cannot enter {}: {e}", cwd.display()))?;
+                let approval = if yolo(cli, cfg) {
+                    Approval::Off
+                } else {
+                    Approval::Ask(approvals)
+                };
+                let load = saved.is_some();
+                if let Some(id) = &saved {
+                    check_saved_session(cli, id)?;
+                }
+                let id = saved.unwrap_or_else(new_session_id);
+                let opts = driver_options(cli, cfg, approval, id.clone()).map_err(|_| {
+                    "cannot set up the agent; buu wrote the reason to stderr".to_owned()
+                })?;
+                let mut driver = AgentDriver::new(opts).await.map_err(|e| e.to_string())?;
+                let history = if load {
+                    driver.history().await.map_err(|e| e.to_string())?
+                } else {
+                    Vec::new()
+                };
+                Ok(buu::acp::Started {
+                    id,
+                    service: service::spawn(driver),
+                    history,
+                })
+            }
+        };
+    let stdin = tokio::io::BufReader::new(tokio::io::stdin());
+    buu::acp::serve_acp(stdin, tokio::io::stdout(), new_session).await
+}
+
+/// Checks that `id` names a session saved in the working directory.
+fn check_saved_session(cli: &Cli, id: &str) -> Result<(), String> {
+    if cli.no_session {
+        return Err("sessions are off (--no-session); nothing to load".to_owned());
+    }
+    // The id becomes a directory name. It must not lead anywhere else.
+    let plain = !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !plain || !sessions::default_dir().join(id).is_dir() {
+        return Err(format!("no saved session {id} in this directory"));
+    }
+    Ok(())
 }
 
 /// Loads the config file. On failure it reports the error and gives the exit code.

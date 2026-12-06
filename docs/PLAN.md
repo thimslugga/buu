@@ -64,7 +64,7 @@ templates. Features to match:
 Deliberately out of scope for v1: sub-agent swarms (the harness's single `subagent` tool is on), plan mode, permission
 pop-ups beyond a simple approve/deny, IDE integration, a web UI.
 
-After v1, the roadmap includes an [Agent Client Protocol adapter for editors](references/roadmap-ideas.md#acp-support).
+After v1, `buu --acp` serves the [Agent Client Protocol for editors](references/roadmap-ideas.md#acp-support).
 
 ## Decisions to make early
 
@@ -163,14 +163,14 @@ Decision 1 is still confirmed by the Phase 0 spike. Decision 5: name is `buu`.
 
 ## Next step
 
-Phases 0 through 6 are built. The checks that are still open:
+Phases 0 through 6 are built. The check that is still open:
 
-- Run `just acceptance` against Bedrock. The live checks below used Anthropic only.
 - Run a real coding task in the interactive UI on a real terminal, with a live model.
   The sidebar numbers (context, speed, cache hits) have unit tests only.
 
-After those, the [roadmap ideas](references/roadmap-ideas.md) that remain wait for a need: request
-identifiers in RPC, and the ACP adapter.
+After that, the [roadmap ideas](references/roadmap-ideas.md) that remain wait for a need: request
+identifiers in RPC, and the later ACP milestones. The first ACP milestone is built and
+tested with a scripted model. No editor has driven it yet.
 
 ## Status
 
@@ -221,7 +221,8 @@ Live checks (Anthropic, `claude-opus-5-5`, debug build):
 Session parentage: `/fork` records the parent; `/sessions` and
 `--list-sessions --tree` show forks nested under it.
 
-Still unverified: the same live checks on Bedrock (no AWS credentials here).
+Bedrock: the user tested it and reported that it worked. The live checks listed
+here were run on Anthropic.
 
 Shell sandbox: `--sandbox` runs `shell` in bubblewrap (read-only filesystem
 except the project, private /tmp, protected paths hidden). Verified with real
@@ -247,8 +248,6 @@ Not built, by limit: loading compiled Rust code at run time (no stable ABI).
 - The accepted extension options include command-line tools, MCP servers, skills,
   prompt templates, and the compiled-in `Extension` trait. No dylib or WASM
   plugin loader.
-- The open acceptance items are for the user to run: the Bedrock run
-  (`BUU_MODEL=bedrock/global.anthropic.claude-opus-5-5` plus AWS credentials,
-  then `scripts/acceptance.sh`) and a check of the UI on a real terminal
-  (`cargo run --release`). The work counts as complete once both are reported
-  back.
+- The user reported the Bedrock run as working. The user still has to check the
+  UI on a real terminal (`cargo run --release`). The work counts as complete once
+  that is reported back.

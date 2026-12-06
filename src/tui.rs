@@ -30,7 +30,7 @@ use tokio::sync::mpsc;
 use unicode_width::UnicodeWidthChar;
 
 use crate::commands::{self, Action};
-use crate::driver::{ApprovalRequest, UiEvent};
+use crate::driver::{ApprovalRequest, Todo, UiEvent};
 use crate::service::{Command, Service};
 use crate::sessions;
 
@@ -143,6 +143,8 @@ pub struct App {
     /// Names of the MCP servers and the skills, for the sidebar.
     pub mcp: Vec<String>,
     pub skills: Vec<String>,
+    /// The model's to-do list, for the sidebar.
+    pub todos: Vec<Todo>,
     /// Name of the working directory, and its git branch.
     pub project: String,
     pub branch: Option<String>,
@@ -177,6 +179,7 @@ impl App {
             stats: Stats::default(),
             mcp: Vec::new(),
             skills: Vec::new(),
+            todos: Vec::new(),
             project: String::new(),
             branch: None,
             run_started: None,
@@ -340,6 +343,7 @@ impl App {
                 self.finish_run(false);
                 self.push_item(Item::Error(message));
             }
+            UiEvent::Todos { items } => self.todos = items,
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
                     m.clone_into(&mut self.model);
@@ -347,6 +351,7 @@ impl App {
                     s.clone_into(&mut self.session);
                     // Another conversation: its context starts again.
                     self.stats = Stats::default();
+                    self.todos.clear();
                 }
                 self.push_item(Item::Notice(message));
             }
@@ -1060,6 +1065,7 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::driver::TodoStatus;
     use crossterm::event::KeyEventState;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -1698,6 +1704,48 @@ mod tests {
 
         app.show_sidebar = false;
         assert!(!screen(&app, 120, 30).contains("CONTEXT"));
+    }
+
+    fn todo(content: &str, active_form: &str, status: TodoStatus) -> Todo {
+        Todo {
+            content: content.into(),
+            active_form: active_form.into(),
+            status,
+        }
+    }
+
+    #[test]
+    fn the_sidebar_shows_the_todo_list_until_the_session_changes() {
+        let mut app = App::new("m".into(), "s".into());
+        assert!(!screen(&app, 120, 30).contains("TODO"));
+        app.apply_event(UiEvent::Todos {
+            items: vec![
+                todo("Read the code", "Reading the code", TodoStatus::Completed),
+                todo("Run the tests", "Running the tests", TodoStatus::InProgress),
+                todo("Write the docs", "Writing the docs", TodoStatus::Pending),
+            ],
+        });
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("TODO · 1/3"), "{s}");
+        assert!(s.contains("✓ Read the code"), "{s}");
+        // The item in progress shows what is happening, the others what to do.
+        assert!(s.contains("▸ Running the tests"), "{s}");
+        assert!(s.contains("○ Write the docs"), "{s}");
+
+        // A narrow terminal has no sidebar, and so no list.
+        assert!(!screen(&app, 80, 30).contains("TODO"));
+
+        // An empty list is the model clearing it.
+        app.apply_event(UiEvent::Todos { items: Vec::new() });
+        assert!(!screen(&app, 120, 30).contains("TODO"));
+
+        app.apply_event(UiEvent::Todos {
+            items: vec![todo("Old task", "Doing the old task", TodoStatus::Pending)],
+        });
+        app.apply_event(UiEvent::Notice {
+            message: "session: ffff0000".into(),
+        });
+        assert_eq!(app.todos, []);
     }
 
     #[test]

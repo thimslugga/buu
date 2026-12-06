@@ -24,6 +24,7 @@ async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
     fs::write(tmp.path().join("AGENTS.md"), "OUTSIDE-RULE").unwrap();
     fs::write(repo.join("AGENTS.md"), "ROOT-RULE").unwrap();
     fs::write(app.join("AGENTS.md"), "CRATE-RULE").unwrap();
+    fs::write(app.join("AGENTS.local.md"), "LOCAL-RULE").unwrap();
     // A second way to the root file: it must not show the rules twice.
     std::os::unix::fs::symlink(repo.join("AGENTS.md"), repo.join("crates/AGENTS.md")).unwrap();
     std::env::set_current_dir(&app).unwrap();
@@ -33,7 +34,7 @@ async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
         model_instance: Some(ModelSource::Model(model.clone())),
         sessions: false,
         approval: Approval::Off,
-        parent_instructions: instructions::render(&instructions::from_parents(&app)),
+        parent_instructions: instructions::render(&instructions::load(&app)),
         ..Default::default()
     })
     .await
@@ -56,7 +57,8 @@ async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
         "the crate rules are loaded twice: {system}"
     );
     let all = format!("{system}{turn}");
-    for rule in ["ROOT-RULE", "CRATE-RULE"] {
+    assert!(system.contains("LOCAL-RULE"), "{system}");
+    for rule in ["ROOT-RULE", "CRATE-RULE", "LOCAL-RULE"] {
         assert_eq!(
             all.matches(rule).count(),
             1,

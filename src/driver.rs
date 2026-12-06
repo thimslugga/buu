@@ -19,19 +19,20 @@ use strands::vended_interventions::hitl::{
     HumanInTheLoop, HumanInTheLoopAsk, HumanInTheLoopConfig,
 };
 use strands::vended_plugins::skills::SkillSource;
+use strands::vended_plugins::todos::{TodoItem, TodoStatus as SdkTodoStatus, Todos};
 use strands::{
     AgentStreamEvent, AggregatedEvent, ContentBlock, Message, ModelRequest, ModelSource,
     ModelStreamEvent, Role, StopReason, SystemPrompt, ToolResultStatus,
 };
 use strands_harness::{
-    BuiltinToolName, HarnessAgentOptions, InterventionValue, InterventionsOption, McpServersOption,
-    SessionOption, SkillsOption, create_harness,
+    BuiltinToolName, Effort, HarnessAgentOptions, InterventionValue, InterventionsOption,
+    McpServersOption, SessionOption, SkillsOption, create_harness,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::extension::Extension;
 
-/// Short, pi-style system prompt. The harness's `environment` plugin adds the
+/// Short system prompt. The harness's `environment` plugin adds the
 /// environment block and the `AGENTS.md` of the working directory before each
 /// user turn. `DriverOptions::parent_instructions` adds the files above it.
 pub const SYSTEM_PROMPT: &str = "\
@@ -47,10 +48,15 @@ Rules:
 
 /// Tools that never need approval. `subagent` and `programmatic_tool_caller` only
 /// start other tool calls, and each of those goes through the approval itself.
-const NO_APPROVAL_TOOLS: &[&str] = &["read", SUBAGENT_TOOL, MONTY_TOOL];
+/// `todo_write` changes only the model's own task list.
+const NO_APPROVAL_TOOLS: &[&str] = &["read", SUBAGENT_TOOL, MONTY_TOOL, TODO_TOOL];
 
 const SUBAGENT_TOOL: &str = "subagent";
 const MONTY_TOOL: &str = "programmatic_tool_caller";
+const TODO_TOOL: &str = "todo_write";
+
+/// Where the SDK's `Todos` plugin keeps the list in the agent's app state.
+const TODO_STATE_KEY: &str = "todos";
 
 /// Added to the system prompt when the `subagent` tool is on.
 const SUBAGENT_PROMPT: &str = "\
@@ -64,6 +70,45 @@ const MONTY_PROMPT: &str = "\
 - programmatic_tool_caller (run Python that calls the other tools as async functions). \
 Use it to chain, loop over or filter many tool calls in one step. Only what the code \
 prints comes back.";
+
+/// Added to the system prompt when the `todo_write` tool is on.
+const TODO_PROMPT: &str = "\
+- todo_write (keep a task list for work that takes three or more steps). Send the \
+whole list each time, with one item in progress, and update it as you go. The user \
+sees the list.";
+
+/// Where an entry of the to-do list stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// One entry of the model's to-do list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Todo {
+    /// The task as an instruction: "Run the tests".
+    pub content: String,
+    /// The task as it reads while in progress: "Running the tests".
+    pub active_form: String,
+    pub status: TodoStatus,
+}
+
+impl From<&TodoItem> for Todo {
+    fn from(item: &TodoItem) -> Self {
+        Self {
+            content: item.content.clone(),
+            active_form: item.active_form.clone(),
+            status: match item.status {
+                SdkTodoStatus::InProgress => TodoStatus::InProgress,
+                SdkTodoStatus::Completed => TodoStatus::Completed,
+                _ => TodoStatus::Pending,
+            },
+        }
+    }
+}
 
 /// An event a front end renders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -108,6 +153,9 @@ pub enum UiEvent {
         /// Wall time of the model call in milliseconds.
         ms: u64,
     },
+    /// The model's to-do list changed. `items` is the whole list, and it is empty
+    /// when the model cleared it. Not terminal.
+    Todos { items: Vec<Todo> },
     /// The run ended; `stop_reason` is the model's stop reason.
     Done { stop_reason: String },
     /// The run was cancelled by the caller.
@@ -126,6 +174,15 @@ impl UiEvent {
             Self::Done { .. } | Self::Cancelled | Self::Error { .. }
         )
     }
+}
+
+/// One entry of a restored conversation, for a front end that shows it again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HistoryItem {
+    /// What the user wrote.
+    User(String),
+    /// What the agent did: `Text`, `ToolStart` or `ToolEnd`.
+    Agent(UiEvent),
 }
 
 /// A request for the user to approve a tool call.
@@ -150,12 +207,20 @@ pub enum Approval {
 }
 
 /// Options for building a driver.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool turns one independent feature on"
+)]
 #[derive(Clone, Default)]
 pub struct DriverOptions {
     /// `provider/name` model string. `None` uses the harness default.
     pub model: Option<String>,
     /// A ready model, used instead of `model` (tests use a scripted one).
     pub model_instance: Option<ModelSource>,
+    /// Reasoning effort of the model: `auto`, `off`, `minimal`, `low`, `medium`,
+    /// `high`, `xhigh` or `max`. `None` is `auto`, the level the model's vendor
+    /// uses by default. The harness ignores it for a `model_instance`.
+    pub effort: Option<String>,
     /// Persist sessions to disk.
     pub sessions: bool,
     /// Session id to create or resume. Generated when `None`.
@@ -182,6 +247,9 @@ pub struct DriverOptions {
     /// Offer the `programmatic_tool_caller` tool: the model runs Python (in the
     /// Monty interpreter) that calls the other tools.
     pub monty: bool,
+    /// Offer the `todo_write` tool: the model keeps a task list, which the SDK
+    /// shows it again every few model calls.
+    pub todos: bool,
     /// Compiled-in extensions.
     pub extensions: Vec<Arc<dyn Extension>>,
 }
@@ -260,6 +328,8 @@ struct Activity {
     snapshots: Mutex<HashMap<String, String>>,
     /// `subagent` calls whose helper agent has not been built yet, oldest first.
     pending: Mutex<VecDeque<String>>,
+    /// The to-do list sent last. `None` when this agent has sent none.
+    todos: Mutex<Option<Vec<Todo>>>,
 }
 
 impl Activity {
@@ -284,6 +354,27 @@ impl Activity {
 
     fn end(&self) {
         *self.tx.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Sends the to-do list when it differs from the one sent last.
+    fn sync_todos(&self, items: Vec<Todo>) {
+        {
+            let mut last = self.todos.lock().unwrap_or_else(PoisonError::into_inner);
+            let unchanged = match &*last {
+                Some(sent) => *sent == items,
+                None => items.is_empty(),
+            };
+            if unchanged {
+                return;
+            }
+            *last = Some(items.clone());
+        }
+        self.send(UiEvent::Todos { items });
+    }
+
+    /// Forgets the list sent last: another agent, with its own list, takes over.
+    fn forget_todos(&self) {
+        *self.todos.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
@@ -403,6 +494,17 @@ impl Plugin for ActivityPlugin {
                 diff,
                 parent: scope.parent(&tu.tool_use_id),
             });
+            // A helper agent keeps a list of its own. The user follows the main one.
+            if tu.name == TODO_TOOL
+                && ok
+                && !scope.is_helper
+                && let Some(items) = tu
+                    .input
+                    .get("todos")
+                    .and_then(|v| serde_json::from_value::<Vec<TodoItem>>(v.clone()).ok())
+            {
+                shared.sync_todos(items.iter().map(Todo::from).collect());
+            }
         });
         Ok(())
     }
@@ -505,6 +607,61 @@ impl AgentDriver {
     /// The id of the current session.
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    /// The conversation so far, oldest first. On a resumed session this is what
+    /// the earlier runs saved. The first call starts the agent's plugins, which
+    /// is when the SDK restores the session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a plugin fails to start.
+    pub async fn history(&mut self) -> strands::Result<Vec<HistoryItem>> {
+        self.agent.initialize().await?;
+        let mut out = Vec::new();
+        let mut names: HashMap<&str, &str> = HashMap::new();
+        for m in self.agent.messages() {
+            for block in &m.content {
+                match block {
+                    ContentBlock::Text(t) if m.role == Role::User => {
+                        out.push(HistoryItem::User(t.text.clone()));
+                    }
+                    ContentBlock::Text(t) => out.push(HistoryItem::Agent(UiEvent::Text {
+                        text: t.text.clone(),
+                    })),
+                    ContentBlock::ToolUse(tu) => {
+                        names.insert(&tu.tool_use_id, &tu.name);
+                        out.push(HistoryItem::Agent(UiEvent::ToolStart {
+                            id: tu.tool_use_id.clone(),
+                            name: tu.name.clone(),
+                            input: tu.input.to_string(),
+                            parent: None,
+                        }));
+                    }
+                    ContentBlock::ToolResult(r) => {
+                        let name = names
+                            .get(r.tool_use_id.as_str())
+                            .copied()
+                            .unwrap_or_default();
+                        let ok = matches!(r.status, ToolResultStatus::Success);
+                        let (ok, output) = match shell_result(name, &r.content) {
+                            Some((text, code)) => (ok && code == 0, text),
+                            None => (ok, preview(&r.content)),
+                        };
+                        out.push(HistoryItem::Agent(UiEvent::ToolEnd {
+                            id: r.tool_use_id.clone(),
+                            name: name.to_owned(),
+                            ok,
+                            output: clip_middle(&output, MAX_OUTPUT_CHARS, TAIL_CHARS),
+                            diff: None,
+                            parent: None,
+                        }));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// A handle that cancels the current run when `notify_one` is called.
@@ -681,6 +838,7 @@ impl AgentDriver {
         let agent = build_agent(&opts, &id, &self.activity).await?;
         let old = std::mem::replace(&mut self.agent, agent);
         let mut old = old;
+        self.activity.forget_todos();
         old.shutdown().await?;
         self.opts = opts;
         self.session_id = id;
@@ -728,11 +886,26 @@ impl AgentDriver {
                 }
             }
         };
+        // A resumed session brings its list back with the first run.
+        self.activity.sync_todos(self.todos());
         self.activity.end();
         while let Ok(ui) = hook_rx.try_recv() {
             let _ = tx.send(ui);
         }
         let _ = tx.send(terminal);
+    }
+
+    /// The model's to-do list as the agent holds it now. Empty without one.
+    fn todos(&self) -> Vec<Todo> {
+        self.agent
+            .app_state()
+            .get::<Vec<TodoItem>>(TODO_STATE_KEY)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .iter()
+            .map(Todo::from)
+            .collect()
     }
 
     /// Flushes state and stops background work.
@@ -757,6 +930,7 @@ async fn build_agent(
     let more_tools: Vec<&str> = [
         opts.subagent.then_some(SUBAGENT_PROMPT),
         opts.monty.then_some(MONTY_PROMPT),
+        opts.todos.then_some(TODO_PROMPT),
     ]
     .into_iter()
     .flatten()
@@ -777,6 +951,11 @@ async fn build_agent(
         .model_instance
         .clone()
         .or_else(|| opts.model.clone().map(ModelSource::from));
+    let effort = opts
+        .effort
+        .as_deref()
+        .map(str::parse::<Effort>)
+        .transpose()?;
     let session = if opts.sessions {
         let cfg = strands_harness::SessionConfig::builder()
             .id(session_id)
@@ -814,6 +993,9 @@ async fn build_agent(
         shared: activity.clone(),
         agents: AtomicUsize::new(0),
     }));
+    if opts.todos {
+        ext_plugins.push(Arc::new(Todos::default()));
+    }
 
     let b = HarnessAgentOptions::builder()
         .system_prompt(SystemPrompt::Text(prompt))
@@ -826,6 +1008,7 @@ async fn build_agent(
         .plugins(ext_plugins)
         .maybe_mcp_servers(opts.mcp_servers.clone().map(McpServersOption::Path))
         .maybe_interventions(interventions(opts)?)
+        .maybe_effort(effort)
         .maybe_model(model);
     create_harness(b.build()).await
 }

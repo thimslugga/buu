@@ -20,6 +20,8 @@ say which check you skipped.
 ## Rules
 
 - Do not commit or push unless asked. Do not use `--no-verify` unless asked.
+- Commit on `main` and push to `origin/main`. Do not create a feature branch unless asked.
+- Do not mention licensing or attribution unless asked.
 - Do not call a real model API unless asked. `just acceptance` does, and it costs money.
 - Keep secrets out of files. Read keys from the environment.
 - Do not change the pinned versions of `strands` and `strands-harness`. Read
@@ -63,7 +65,7 @@ The `commit-msg` hook rejects a message that breaks these rules.
 - Clippy denies `#[allow]`. Fix the code. Where a lint is wrong for one item, add
   `#[expect(clippy::NAME, reason = "...")]` to that item.
 - In the TUI, convert numbers with `tui::num::ratio` and `tui::num::cells`, not `as`.
-- Front ends (`tui.rs`, `modes.rs`, `service.rs`) use `UiEvent`, not Strands types.
+- Front ends (`tui.rs`, `modes.rs`, `acp.rs`, `service.rs`) use `UiEvent`, not Strands types.
   Strands types live in `driver.rs` and in the extension modules (`extension.rs`,
   `protect.rs`, `sandbox.rs`, `cli_tools.rs`).
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the

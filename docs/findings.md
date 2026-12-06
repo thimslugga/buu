@@ -20,6 +20,7 @@ environment).
 | MCP                        | `mcp_servers`: path to a JSON file or inline map. Needs the `mcp` feature. Tools are prefixed with the server name.                                        |
 | Approval                   | `interventions` accepts the presets `"ask"` and `"smart"`, a natural-language policy, a `.cedar` file, or a handler. Off by default. Subagents inherit it. |
 | Model strings              | `"provider/name"` or a bare Bedrock id. The default is Bedrock Opus 5.5. The `effort` option controls reasoning.                                           |
+| To-do list                 | The SDK's `Todos` plugin: a `todo_write` tool and a reminder every ten model calls. Off unless passed in `plugins`. A session saves the list.              |
 | Extension points           | `plugins(..)` (SDK `Plugin` trait), `tools(..)`, `sandbox`, `storage`, `conversation_manager`, `retry_strategy`, `tool_executor`.                          |
 
 ## Subagents, Monty and Cedar

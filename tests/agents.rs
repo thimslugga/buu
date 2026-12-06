@@ -425,3 +425,93 @@ async fn a_bad_policy_stops_the_start() {
     };
     assert!(err.to_string().contains("broken.cedar"), "{err}");
 }
+
+/// A tool call and whether the policy lets it run.
+type ExampleCall = (&'static str, serde_json::Value, bool);
+
+/// The calls to try against each example policy. A denied call here is harmless
+/// even if it ran.
+fn example_calls(dir: &std::path::Path) -> Vec<(&'static str, Vec<ExampleCall>)> {
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let shell = |command: &str, allowed| ("shell", json!({"command": command}), allowed);
+    let write = |name: &str, allowed| {
+        (
+            "write",
+            json!({"path": path(name), "content": "x"}),
+            allowed,
+        )
+    };
+    vec![
+        (
+            "read-only.cedar",
+            vec![
+                ("read", json!({"path": path("notes.txt")}), true),
+                ("todo_write", json!({"todos": []}), true),
+                write("notes.txt", false),
+                shell("echo hi", false),
+            ],
+        ),
+        (
+            "cargo-project.cedar",
+            vec![
+                write("src/a.rs", true),
+                write("notes.txt", false),
+                write("src/../escape.txt", false),
+                shell("cargo --version", true),
+                shell("git status --short", true),
+                shell("echo hi", false),
+                shell("cargo --version; echo hi", false),
+                shell("cargo --version | cat", false),
+                shell("cargo --version >/dev/null", false),
+                shell("cargo --version\necho hi", false),
+            ],
+        ),
+        (
+            "deny-list.cedar",
+            vec![
+                shell("echo hi", true),
+                write("notes.txt", true),
+                shell("echo rm -rf nothing", false),
+                shell("echo git push", false),
+                write(".git/config", false),
+                write("Cargo.lock", false),
+            ],
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn the_example_policies_allow_and_deny_what_they_say() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("notes.txt"), "notes").unwrap();
+
+    for (file, calls) in example_calls(dir.path()) {
+        let mut turns: Vec<MockTurn> = calls
+            .iter()
+            .enumerate()
+            .map(|(n, (name, input, _))| tool_turn(&format!("t{n}"), name, input.clone()))
+            .collect();
+        turns.push(MockTurn::text("done"));
+        let mut o = opts(Arc::new(MockModel::from_turns(turns)));
+        o.todos = true;
+        o.policy = Some(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("policies")
+                .join(file),
+        );
+        let mut driver = AgentDriver::new(o).await.unwrap();
+        let events = collect(&mut driver, "go").await;
+        driver.shutdown().await.unwrap();
+
+        for (n, (name, input, allowed)) in calls.iter().enumerate() {
+            let (_, output, ..) = end(&events, &format!("t{n}"));
+            assert_eq!(
+                !output.contains("denied by Cedar policy"),
+                *allowed,
+                "{file}: {name} {input}: {output}"
+            );
+        }
+    }
+    assert!(!dir.path().join("escape.txt").exists());
+}

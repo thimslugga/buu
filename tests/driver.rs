@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use buu::modes::{exit, run_oneshot, serve_rpc};
 use buu::service::{self, Command};
-use buu::{AgentDriver, Approval, DriverOptions, UiEvent};
+use buu::{AgentDriver, Approval, DriverOptions, Todo, TodoStatus, UiEvent};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};
@@ -374,6 +374,137 @@ async fn stale_cancel_does_not_poison_the_next_run() {
     assert!(
         matches!(events.last(), Some(UiEvent::Done { .. })),
         "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_effort_stops_the_build_and_names_the_levels() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("ok")]));
+    let mut o = opts(&model);
+    o.effort = Some("bogus".into());
+    let err = match AgentDriver::new(o).await {
+        Ok(_) => panic!("an unknown effort was accepted"),
+        Err(e) => e.to_string(),
+    };
+    assert!(err.contains("bogus") && err.contains("xhigh"), "{err}");
+
+    let mut o = opts(&model);
+    o.effort = Some("high".into());
+    let mut driver = AgentDriver::new(o).await.unwrap();
+    let events = collect(&mut driver, "go").await;
+    assert!(
+        matches!(events.last(), Some(UiEvent::Done { .. })),
+        "{events:?}"
+    );
+    driver.shutdown().await.unwrap();
+}
+
+fn todo_lists(events: &[UiEvent]) -> Vec<&Vec<Todo>> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::Todos { items } => Some(items),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_todo_list_reaches_the_front_end_without_an_approval() {
+    let model = Arc::new(MockModel::from_turns([
+        tool_turn(
+            "t1",
+            "todo_write",
+            json!({"todos": [
+                {"content": "Read the code", "activeForm": "Reading the code", "status": "completed"},
+                {"content": "Run the tests", "activeForm": "Running the tests", "status": "in_progress"},
+            ]}),
+        ),
+        tool_turn("t2", "todo_write", json!({"todos": []})),
+        MockTurn::text("done"),
+    ]));
+    let mut o = opts(&model);
+    o.todos = true;
+    // Nobody can answer here, so a call that needed approval would be denied.
+    o.approval = Approval::Deny;
+    let mut driver = AgentDriver::new(o).await.unwrap();
+    let events = collect(&mut driver, "plan it").await;
+    driver.shutdown().await.unwrap();
+
+    assert!(
+        events.iter().all(|e| !matches!(
+            e,
+            UiEvent::ToolEnd { name, ok: false, .. } if name == "todo_write"
+        )),
+        "{events:?}"
+    );
+    let lists = todo_lists(&events);
+    assert_eq!(lists.len(), 2, "{events:?}");
+    assert_eq!(
+        *lists[0],
+        [
+            Todo {
+                content: "Read the code".into(),
+                active_form: "Reading the code".into(),
+                status: TodoStatus::Completed,
+            },
+            Todo {
+                content: "Run the tests".into(),
+                active_form: "Running the tests".into(),
+                status: TodoStatus::InProgress,
+            },
+        ]
+    );
+    assert_eq!(*lists[1], [], "the cleared list was not sent");
+    assert!(format!("{:?}", model.requests()).contains("todo_write"));
+
+    // Off, the model is not offered the tool and no list is sent.
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("ok")]));
+    let mut driver = AgentDriver::new(opts(&model)).await.unwrap();
+    let events = collect(&mut driver, "go").await;
+    driver.shutdown().await.unwrap();
+    assert_eq!(todo_lists(&events).len(), 0);
+    assert!(!format!("{:?}", model.requests()).contains("todo_write"));
+}
+
+#[tokio::test]
+async fn a_resumed_session_brings_its_todo_list_back() {
+    let root = tempfile::tempdir().unwrap();
+    let mk = |model: &Arc<MockModel>| DriverOptions {
+        sessions: true,
+        session_id: Some("abcd1234".into()),
+        session_dir: Some(root.path().to_path_buf()),
+        todos: true,
+        ..opts(model)
+    };
+    let m1 = Arc::new(MockModel::from_turns([
+        tool_turn(
+            "t1",
+            "todo_write",
+            json!({"todos": [
+                {"content": "Ship it", "activeForm": "Shipping it", "status": "pending"},
+            ]}),
+        ),
+        MockTurn::text("noted"),
+    ]));
+    let mut d1 = AgentDriver::new(mk(&m1)).await.unwrap();
+    let first = collect(&mut d1, "plan it").await;
+    d1.shutdown().await.unwrap();
+    // One event for one change: the end of the run does not repeat the list.
+    assert_eq!(todo_lists(&first).len(), 1, "{first:?}");
+
+    // Another process: the model does not touch the list, and the front end still gets it.
+    let m2 = Arc::new(MockModel::from_turns([MockTurn::text("going on")]));
+    let mut d2 = AgentDriver::new(mk(&m2)).await.unwrap();
+    let second = collect(&mut d2, "go on").await;
+    d2.shutdown().await.unwrap();
+    let lists = todo_lists(&second);
+    assert_eq!(lists.len(), 1, "{second:?}");
+    assert_eq!(lists[0][0].content, "Ship it");
+    assert_eq!(lists[0][0].status, TodoStatus::Pending);
+    assert!(
+        matches!(second.last(), Some(UiEvent::Done { .. })),
+        "{second:?}"
     );
 }
 
