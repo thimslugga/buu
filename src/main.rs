@@ -62,7 +62,8 @@ async fn run(cli: Cli) -> i32 {
     };
     let model = opts.model.clone();
     let (mcp_names, skill_names) = sidebar_names(opts.mcp_servers.as_deref(), &opts.skill_dirs);
-    let notices = monty_notices(opts.monty);
+    let mut notices = monty_notices(opts.monty);
+    notices.extend(agent_notice(&cli, &cfg));
     let driver = match AgentDriver::new(opts).await {
         Ok(d) => d,
         Err(e) => {
@@ -132,8 +133,10 @@ fn driver_options(
         // The harness default is Bedrock; prefer Anthropic when only its key is present.
         std::env::var_os("ANTHROPIC_API_KEY").map(|_| DEFAULT_ANTHROPIC_MODEL.to_owned())
     });
+    let cwd = std::env::current_dir().unwrap_or_default();
     let mut skill_dirs = cfg.skills.clone();
     skill_dirs.extend(cli.skills.clone());
+    let skill_dirs = config::skill_dirs(skill_dirs, config::user_skills_dir(), &cwd);
     Ok(DriverOptions {
         model,
         effort: cli.effort.clone().or(cfg.effort.clone()),
@@ -141,8 +144,9 @@ fn driver_options(
         session_id: Some(session_id),
         mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
         skill_dirs,
-        parent_instructions: buu::instructions::render(&buu::instructions::load(
-            &std::env::current_dir().unwrap_or_default(),
+        parent_instructions: buu::instructions::render(&buu::instructions::load_with_user(
+            &cwd,
+            config::user_instructions().as_deref(),
         )),
         instructions: cfg.instructions.clone(),
         approval,
@@ -150,6 +154,7 @@ fn driver_options(
         subagent: cfg.subagent.unwrap_or(true),
         monty: cfg.monty.unwrap_or(true),
         todos: cfg.todos.unwrap_or(true),
+        builtin_tools: cfg.builtin_tools.clone(),
         extensions: extensions(cli, cfg)?,
         ..Default::default()
     })
@@ -226,12 +231,11 @@ fn check_saved_session(cli: &Cli, id: &str) -> Result<(), String> {
 /// Loads the config file. On failure it reports the error and gives the exit code.
 fn load_config(cli: &Cli) -> Result<Config, i32> {
     let path = cli.config.clone().or_else(config::config_path);
-    path.as_deref()
-        .map_or(Ok(Config::default()), Config::load)
-        .map_err(|e| {
-            report(e);
-            exit::SETUP
-        })
+    let agents = config::agents_dir();
+    Config::load_with_agent(path.as_deref(), agents.as_deref(), cli.agent.as_deref()).map_err(|e| {
+        report(e);
+        exit::SETUP
+    })
 }
 
 /// Prints the saved sessions, as a list of ids or as a tree of forks.
@@ -348,6 +352,15 @@ fn policy_path(cli: &Cli, cfg: &Config) -> Option<PathBuf> {
 }
 
 /// Notes for the start of the interactive UI about how Monty runs.
+/// Names the agent profile in use, with its description when it has one.
+fn agent_notice(cli: &Cli, cfg: &Config) -> Option<String> {
+    let name = cli.agent.as_deref()?;
+    Some(match &cfg.description {
+        Some(description) => format!("agent profile: {name} ({description})"),
+        None => format!("agent profile: {name}"),
+    })
+}
+
 fn monty_notices(monty: bool) -> Vec<String> {
     if !monty || monty_worker_found() {
         return Vec::new();

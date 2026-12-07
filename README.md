@@ -77,6 +77,7 @@ when the provider doesn't support the level.
 | Option                 | What it does                                                                 |
 | ---------------------- | ---------------------------------------------------------------------------- |
 | `--config <file>`      | Config file. The default is `~/.config/buu/config.toml`                      |
+| `--agent <name>`       | Agent profile from `~/.config/buu/agents/`. Also set by `BUU_AGENT`          |
 | `-m`, `--model <name>` | Model as `provider/name`. Also set by `BUU_MODEL`                            |
 | `--effort <level>`     | Reasoning effort of the model. Also set by `BUU_EFFORT`                      |
 | `--yolo`               | Run tools without asking. Print and JSON modes need it for `shell` and edits |
@@ -156,6 +157,7 @@ approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller
 todos = true                                       # false removes todo_write
+builtin_tools = ["read", "write", "edit", "shell"] # leave a name out to remove that tool
 sandbox = false                                    # run shell commands in bubblewrap
 sandbox_offline = false                            # true cuts the network in the sandbox
 sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
@@ -175,6 +177,35 @@ Put your own rules for a project in `AGENTS.local.md` and keep the file out of v
 control. buu loads it from the working directory and, inside a git repository, from
 each directory up to the repository root. It comes after the `AGENTS.md` beside it, and
 the model is told to follow it where the two disagree.
+
+For rules that apply to every project, write `~/.config/buu/AGENTS.md`. buu loads it
+before the project files, and the model is told to follow a project file over it.
+
+Skills come from `.agent/skills` in the working directory, or from the directories that
+`skills` and `--skills` name. buu also loads `~/.config/buu/skills/` when it exists, in
+every project. A project skill replaces a skill there that has the same name.
+
+### Agent profiles
+
+A profile is a named set of config keys for one kind of work. Write it as
+`~/.config/buu/agents/<name>.toml` and start it with `buu --agent <name>`. It takes the
+same keys as `config.toml`, and a key in the profile replaces that key of the config
+file. `description` says what the profile is for, and the interactive UI shows it at
+the start. An example, `~/.config/buu/agents/planner.toml`:
+
+```toml
+description = "Plans the work and changes no file"
+model = "anthropic/claude-opus-5-5"
+effort = "high"
+builtin_tools = ["read", "shell"]
+instructions = """
+You plan work and do not carry it out. Read the code, then answer with a numbered plan
+that names the files to change.
+"""
+```
+
+A profile applies to the whole session and works in every mode. buu stops at start-up
+when the profile doesn't exist, and the message lists the ones that do.
 
 ## Helper agents and Monty programs
 

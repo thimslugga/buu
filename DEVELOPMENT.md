@@ -68,7 +68,7 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 | ---------------- | ------------------------------------------------------------------------------------ |
 | `main.rs`        | Program entry. Builds the driver, then starts the chosen front end                   |
 | `cli.rs`         | Command-line options and mode selection                                              |
-| `config.rs`      | `config.toml` and the XDG paths                                                      |
+| `config.rs`      | `config.toml`, agent profiles and the XDG paths                                      |
 | `driver.rs`      | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
 | `service.rs`     | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
 | `modes.rs`       | Print, JSON and RPC front ends, and the exit codes                                   |
@@ -76,7 +76,7 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 | `tui.rs`         | The interactive terminal UI: state, keys, layout and the event loop                  |
 | `tui/`           | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
 | `commands.rs`    | Slash commands and prompt templates                                                  |
-| `instructions.rs`| `AGENTS.md` files from the directories above, and the `AGENTS.local.md` files        |
+| `instructions.rs`| `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`     |
 | `sessions.rs`    | Listing saved sessions and their forks                                               |
 | `protect.rs`     | The path-protection plugin                                                           |
 | `sandbox.rs`     | Wraps `shell` commands in bubblewrap                                                 |

@@ -91,6 +91,10 @@ pub struct Cli {
     /// Config file (default: ~/.config/buu/config.toml).
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
+
+    /// Agent profile: ~/.config/buu/agents/NAME.toml, laid over the config file.
+    #[arg(long, env = "BUU_AGENT", value_name = "NAME")]
+    pub agent: Option<String>,
 }
 
 /// Which front end to run.
@@ -142,6 +146,19 @@ mod tests {
         assert_eq!(parse(&["--json", "hi"]).mode(true), Mode::Json);
         assert_eq!(parse(&["--rpc"]).mode(true), Mode::Rpc);
         assert_eq!(parse(&["--acp"]).mode(false), Mode::Acp);
+    }
+
+    #[test]
+    fn an_agent_profile_is_named_in_every_mode() {
+        assert_eq!(parse(&[]).agent, None);
+        assert_eq!(
+            parse(&["--agent", "planner"]).agent.as_deref(),
+            Some("planner")
+        );
+        assert_eq!(
+            parse(&["--acp", "--agent", "planner"]).mode(false),
+            Mode::Acp
+        );
     }
 
     #[test]

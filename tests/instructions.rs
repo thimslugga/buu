@@ -25,6 +25,10 @@ async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
     fs::write(repo.join("AGENTS.md"), "ROOT-RULE").unwrap();
     fs::write(app.join("AGENTS.md"), "CRATE-RULE").unwrap();
     fs::write(app.join("AGENTS.local.md"), "LOCAL-RULE").unwrap();
+    // The user's file for every project, as in `~/.config/buu`.
+    let user = tmp.path().join("config/AGENTS.md");
+    fs::create_dir(tmp.path().join("config")).unwrap();
+    fs::write(&user, "USER-RULE").unwrap();
     // A second way to the root file: it must not show the rules twice.
     std::os::unix::fs::symlink(repo.join("AGENTS.md"), repo.join("crates/AGENTS.md")).unwrap();
     std::env::set_current_dir(&app).unwrap();
@@ -34,7 +38,7 @@ async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
         model_instance: Some(ModelSource::Model(model.clone())),
         sessions: false,
         approval: Approval::Off,
-        parent_instructions: instructions::render(&instructions::load(&app)),
+        parent_instructions: instructions::render(&instructions::load_with_user(&app, Some(&user))),
         ..Default::default()
     })
     .await
@@ -58,7 +62,12 @@ async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
     );
     let all = format!("{system}{turn}");
     assert!(system.contains("LOCAL-RULE"), "{system}");
-    for rule in ["ROOT-RULE", "CRATE-RULE", "LOCAL-RULE"] {
+    let user_at = system.find("USER-RULE");
+    assert!(
+        user_at.is_some() && user_at < system.find("ROOT-RULE"),
+        "the user's rules come first: {system}"
+    );
+    for rule in ["USER-RULE", "ROOT-RULE", "CRATE-RULE", "LOCAL-RULE"] {
         assert_eq!(
             all.matches(rule).count(),
             1,

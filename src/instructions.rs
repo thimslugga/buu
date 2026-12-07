@@ -12,6 +12,9 @@
 //! Nothing above the repository root is read, and a link that leaves the
 //! repository is not followed. Outside a git repository only the
 //! `AGENTS.local.md` of the working directory is read.
+//!
+//! The one file from outside the project is the user's own `AGENTS.md` in the
+//! buu config directory. It holds rules for every project and comes first.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -30,6 +33,8 @@ pub struct Instructions {
     /// Where the file is, as the user would name it (links not resolved).
     pub path: PathBuf,
     pub text: String,
+    /// True for the user's file in the config directory, which is for every project.
+    pub user: bool,
 }
 
 /// The nearest directory at or above `dir` that holds a `.git` entry.
@@ -47,13 +52,28 @@ fn git_root(dir: &Path) -> Option<&Path> {
 /// `AGENTS.md` of `cwd` (through a link), when it resolves to a place outside
 /// the repository, or when it is empty or unreadable.
 pub fn load(cwd: &Path) -> Vec<Instructions> {
-    let Ok(cwd) = cwd.canonicalize() else {
-        return Vec::new();
+    load_with_user(cwd, None)
+}
+
+/// What [`load`] gives, after the user's file for every project (`user`, the
+/// `AGENTS.md` of the config directory) when there is one. That file is left
+/// out when a project file or the `AGENTS.md` of `cwd` is the same file.
+pub fn load_with_user(cwd: &Path, user: Option<&Path>) -> Vec<Instructions> {
+    let cwd = cwd.canonicalize().ok();
+    // The harness loads this one. Loading it here too would show it twice.
+    let mut seen: HashSet<PathBuf> = cwd
+        .iter()
+        .filter_map(|d| d.join(AGENTS_FILE).canonicalize().ok())
+        .collect();
+    let mut out: Vec<Instructions> = user
+        .and_then(|path| read(path.to_path_buf(), None, &mut seen))
+        .into_iter()
+        .collect();
+    let Some(cwd) = cwd else {
+        return out;
     };
     // Outside a repository, the working directory is the whole project.
     let root = git_root(&cwd).unwrap_or(&cwd);
-    // The harness loads this one. Loading it here too would show it twice.
-    let mut seen: HashSet<PathBuf> = cwd.join(AGENTS_FILE).canonicalize().into_iter().collect();
 
     // `cwd` and its parents inside the repository, outermost first.
     let mut dirs: Vec<&Path> = cwd
@@ -62,22 +82,23 @@ pub fn load(cwd: &Path) -> Vec<Instructions> {
         .collect();
     dirs.reverse();
 
-    let mut out = Vec::new();
     for dir in dirs {
         for name in [AGENTS_FILE, AGENTS_LOCAL_FILE] {
             if dir == cwd && name == AGENTS_FILE {
                 continue;
             }
-            out.extend(read(dir.join(name), root, &mut seen));
+            out.extend(read(dir.join(name), Some(root), &mut seen));
         }
     }
     out
 }
 
 /// Reads one file. `None` when it is missing, empty, outside `root` or in `seen`.
-fn read(path: PathBuf, root: &Path, seen: &mut HashSet<PathBuf>) -> Option<Instructions> {
+/// Without a `root` it is the user's file, which may be anywhere.
+fn read(path: PathBuf, root: Option<&Path>, seen: &mut HashSet<PathBuf>) -> Option<Instructions> {
     let real = path.canonicalize().ok()?;
-    if !real.starts_with(root) || !real.is_file() || !seen.insert(real.clone()) {
+    let outside = root.is_some_and(|root| !real.starts_with(root));
+    if outside || !real.is_file() || !seen.insert(real.clone()) {
         return None;
     }
     let text = std::fs::read_to_string(&real).ok()?;
@@ -91,7 +112,11 @@ fn read(path: PathBuf, root: &Path, seen: &mut HashSet<PathBuf>) -> Option<Instr
     } else {
         text.to_owned()
     };
-    Some(Instructions { path, text })
+    Some(Instructions {
+        path,
+        text,
+        user: root.is_none(),
+    })
 }
 
 /// The files as one block for the system prompt. `None` when there are none.
@@ -105,10 +130,17 @@ pub fn render(files: &[Instructions]) -> Option<String> {
          one nearer to the working directory. An AGENTS.local.md holds the user's own \
          rules for its directory. Follow it over the AGENTS.md beside it.",
     );
+    if files.iter().any(|f| f.user) {
+        out.push_str(
+            " The file marked scope=\"user\" holds the user's rules for every project. \
+             It comes first. Follow a project file over it.",
+        );
+    }
     for f in files {
+        let scope = if f.user { " scope=\"user\"" } else { "" };
         let _ = write!(
             out,
-            "\n\n<AGENTS.md path=\"{}\">\n{}\n</AGENTS.md>",
+            "\n\n<AGENTS.md path=\"{}\"{scope}>\n{}\n</AGENTS.md>",
             f.path.display(),
             f.text
         );
@@ -241,6 +273,41 @@ mod tests {
         .unwrap();
         let got = load(&repo.join("crates/app"));
         assert_eq!(texts(&got), ["ROOT-RULE"]);
+    }
+
+    #[test]
+    fn the_users_file_comes_first_and_is_marked() {
+        let (tmp, repo) = nested();
+        let app = repo.join("crates/app");
+        // Outside the repository, which no project file may be.
+        let user = tmp.path().canonicalize().unwrap().join(AGENTS_FILE);
+        let got = load_with_user(&app, Some(&user));
+        assert_eq!(texts(&got), ["OUTSIDE-RULE", "ROOT-RULE", "CRATES-RULE"]);
+        assert_eq!(
+            got.iter().map(|f| f.user).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        let text = render(&got).unwrap();
+        assert!(
+            text.contains(&format!(
+                "<AGENTS.md path=\"{}\" scope=\"user\">\nOUTSIDE-RULE",
+                user.display()
+            )),
+            "{text}"
+        );
+        assert!(!render(&load(&app)).unwrap().contains("scope="));
+
+        // It still loads where there is no project file, and a missing one adds nothing.
+        assert_eq!(texts(&load_with_user(&repo, Some(&user))), ["OUTSIDE-RULE"]);
+        assert_eq!(load_with_user(&repo, Some(&tmp.path().join("none.md"))), []);
+
+        // The same file as a project file, or as the one the harness loads: once.
+        let root_file = repo.join(AGENTS_FILE);
+        assert_eq!(
+            texts(&load_with_user(&app, Some(&root_file))),
+            ["ROOT-RULE", "CRATES-RULE"]
+        );
+        assert_eq!(load_with_user(&repo, Some(&root_file)), []);
     }
 
     #[test]

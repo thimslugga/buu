@@ -853,3 +853,43 @@ async fn compact_on_a_short_conversation_is_a_no_op() {
     assert_eq!(model.call_count(), 0, "must not call the model");
     driver.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn only_the_chosen_base_tools_are_offered() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("ok")]));
+    let mut o = opts(&model);
+    o.builtin_tools = Some(vec!["read".into(), "shell".into()]);
+    let mut driver = AgentDriver::new(o).await.unwrap();
+    collect(&mut driver, "go").await;
+    driver.shutdown().await.unwrap();
+    let request = model.requests().last().unwrap().clone();
+    let names: Vec<&str> = request.tool_specs.iter().map(|s| s.name.as_str()).collect();
+    assert!(
+        names.contains(&"read") && names.contains(&"shell"),
+        "{names:?}"
+    );
+    assert!(
+        !names.contains(&"write") && !names.contains(&"edit"),
+        "{names:?}"
+    );
+    let system = format!("{:?}", request.system_prompt);
+    assert!(
+        system.contains("Tools: read (view files), shell (run commands)."),
+        "{system}"
+    );
+    assert!(
+        !system.contains("edit (") && !system.contains("write ("),
+        "{system}"
+    );
+
+    let mut o = opts(&model);
+    o.builtin_tools = Some(vec!["read".into(), "delete".into()]);
+    let err = match AgentDriver::new(o).await {
+        Ok(_) => panic!("an unknown tool name was accepted"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        err.contains("delete") && err.contains("builtin_tools"),
+        "{err}"
+    );
+}

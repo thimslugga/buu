@@ -46,6 +46,84 @@ Rules:
 - Be concise. Show file paths plainly.
 - Run the project's tests or build after a change when it is cheap to do so.";
 
+/// The file and shell tools, with what the prompt says about each.
+const BASE_TOOLS: [(&str, &str); 4] = [
+    ("read", "view files"),
+    ("write", "create or overwrite files"),
+    ("edit", "exact text replacement in a file"),
+    ("shell", "run commands"),
+];
+
+/// The system prompt for an agent with only the base tools in `on`. With all
+/// four it is [`SYSTEM_PROMPT`].
+fn base_prompt(on: &[&str]) -> String {
+    let has = |name: &str| on.contains(&name);
+    let tools: Vec<String> = BASE_TOOLS
+        .iter()
+        .filter(|(name, _)| has(name))
+        .map(|(name, what)| format!("{name} ({what})"))
+        .collect();
+    let mut out =
+        String::from("You are an expert coding assistant working in the user's project directory.");
+    if !tools.is_empty() {
+        out.push_str("\nTools: ");
+        out.push_str(&tools.join(", "));
+        out.push('.');
+    }
+    let rules = [
+        (
+            has("read") || has("write") || has("edit"),
+            "File tools take absolute paths. Resolve relative paths against the working directory below.",
+        ),
+        (has("edit"), "Read a file before you edit it."),
+        (
+            has("edit") && has("write"),
+            "Prefer edit over write for existing files.",
+        ),
+        (true, "Be concise. Show file paths plainly."),
+        (
+            has("shell"),
+            "Run the project's tests or build after a change when it is cheap to do so.",
+        ),
+    ];
+    out.push_str("\nRules:");
+    for (_, rule) in rules.iter().filter(|(wanted, _)| *wanted) {
+        out.push_str("\n- ");
+        out.push_str(rule);
+    }
+    out
+}
+
+/// The base tools to offer and the prompt that describes them. `None` means
+/// all four.
+fn base_tools(chosen: Option<&[String]>) -> strands::Result<(Vec<BuiltinToolName>, String)> {
+    let all = [
+        ("shell", BuiltinToolName::Shell),
+        ("read", BuiltinToolName::Read),
+        ("write", BuiltinToolName::Write),
+        ("edit", BuiltinToolName::Edit),
+    ];
+    let Some(chosen) = chosen else {
+        let tools = all.into_iter().map(|(_, tool)| tool).collect();
+        return Ok((tools, SYSTEM_PROMPT.to_owned()));
+    };
+    if let Some(unknown) = chosen
+        .iter()
+        .find(|name| all.iter().all(|(known, _)| known != name))
+    {
+        return Err(strands::Error::other(format!(
+            "unknown tool \"{unknown}\" in builtin_tools: use read, write, edit or shell"
+        )));
+    }
+    let on: Vec<&str> = chosen.iter().map(String::as_str).collect();
+    let tools = all
+        .into_iter()
+        .filter(|(name, _)| on.contains(name))
+        .map(|(_, tool)| tool)
+        .collect();
+    Ok((tools, base_prompt(&on)))
+}
+
 /// Tools that never need approval. `subagent` and `programmatic_tool_caller` only
 /// start other tool calls, and each of those goes through the approval itself.
 /// `todo_write` changes only the model's own task list.
@@ -250,6 +328,8 @@ pub struct DriverOptions {
     /// Offer the `todo_write` tool: the model keeps a task list, which the SDK
     /// shows it again every few model calls.
     pub todos: bool,
+    /// Which of `read`, `write`, `edit` and `shell` to offer. `None` means all four.
+    pub builtin_tools: Option<Vec<String>>,
     /// Compiled-in extensions.
     pub extensions: Vec<Arc<dyn Extension>>,
 }
@@ -926,7 +1006,8 @@ async fn build_agent(
     let cwd = std::env::current_dir()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
-    let mut prompt = format!("{SYSTEM_PROMPT}\n\nWorking directory: {cwd}");
+    let (mut tools, base) = base_tools(opts.builtin_tools.as_deref())?;
+    let mut prompt = format!("{base}\n\nWorking directory: {cwd}");
     let more_tools: Vec<&str> = [
         opts.subagent.then_some(SUBAGENT_PROMPT),
         opts.monty.then_some(MONTY_PROMPT),
@@ -975,12 +1056,6 @@ async fn build_agent(
                 .collect(),
         )
     };
-    let mut tools = vec![
-        BuiltinToolName::Shell,
-        BuiltinToolName::Read,
-        BuiltinToolName::Write,
-        BuiltinToolName::Edit,
-    ];
     if opts.monty {
         tools.push(BuiltinToolName::ProgrammaticToolCaller);
     }
@@ -1227,6 +1302,28 @@ fn display_input(tu: &strands::ToolUse) -> String {
 mod tests {
     use super::*;
     use std::fmt::Write as _;
+
+    #[test]
+    fn the_prompt_names_only_the_base_tools_that_are_on() {
+        assert_eq!(
+            base_prompt(&["read", "write", "edit", "shell"]),
+            SYSTEM_PROMPT
+        );
+
+        let reader = base_prompt(&["read"]);
+        assert!(reader.contains("Tools: read (view files).\n"), "{reader}");
+        for gone in ["write", "edit", "shell", "tests or build"] {
+            assert!(!reader.contains(gone), "{gone}: {reader}");
+        }
+        assert!(reader.contains("absolute paths"), "{reader}");
+
+        let none = base_prompt(&[]);
+        assert!(
+            !none.contains("Tools:") && !none.contains("absolute paths"),
+            "{none}"
+        );
+        assert!(none.contains("- Be concise."), "{none}");
+    }
     use strands::hooks::ModelStreamUpdateEventData;
     use strands::{ModelMetadataEvent, Usage};
 

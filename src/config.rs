@@ -44,6 +44,10 @@ pub struct Config {
     pub theme: Option<String>,
     /// Show the sidebar in the interactive UI. On by default.
     pub sidebar: Option<bool>,
+    /// Which of `read`, `write`, `edit` and `shell` the model gets. All four by default.
+    pub builtin_tools: Option<Vec<String>>,
+    /// What an agent profile is for. Shown when the profile starts.
+    pub description: Option<String>,
 }
 
 impl Config {
@@ -70,6 +74,89 @@ impl Config {
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
     }
+
+    /// Loads the config file at `path`, when one is given, and lays the agent
+    /// profile `name` from the directory `agents` over it. A key in the profile
+    /// replaces the same key of the config file.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message that names the file when the config or the profile
+    /// cannot be read or does not parse. A profile that does not exist is an
+    /// error too, and the message lists the ones that do.
+    pub fn load_with_agent(
+        path: Option<&Path>,
+        agents: Option<&Path>,
+        name: Option<&str>,
+    ) -> Result<Self, String> {
+        let Some(name) = name else {
+            return path.map_or_else(|| Ok(Self::default()), Self::load);
+        };
+        let plain = !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let Some(agents) = agents.filter(|_| plain) else {
+            return Err(format!(
+                "\"{name}\" is not an agent profile name: use letters, digits, - and _"
+            ));
+        };
+        let file = agents.join(format!("{name}.toml"));
+        let Some(profile) = read_table(&file)? else {
+            let known = agent_names(agents);
+            let known = if known.is_empty() {
+                "there are none".to_owned()
+            } else {
+                format!("profiles: {}", known.join(", "))
+            };
+            return Err(format!(
+                "no agent profile \"{name}\" in {} ({known})",
+                agents.display()
+            ));
+        };
+        let mut merged = match path {
+            Some(path) => read_table(path)?.unwrap_or_default(),
+            None => toml::Table::new(),
+        };
+        merged.extend(profile);
+        merged
+            .try_into()
+            .map_err(|e| format!("{}: {e}", file.display()))
+    }
+}
+
+/// The TOML table in the file at `path`, checked against the config fields.
+/// `None` when the file does not exist.
+fn read_table(path: &Path) -> Result<Option<toml::Table>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    // Parsed as a config first, so that an error names this file and its line.
+    Config::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    toml::from_str(&text)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Directory of agent profiles (`agents/<name>.toml` in the config directory).
+pub fn agents_dir() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("agents"))
+}
+
+/// Names of the agent profiles in `dir`, sorted.
+pub fn agent_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .filter_map(|p| Some(p.file_stem()?.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    names
 }
 
 /// `$XDG_CONFIG_HOME/buu` or `~/.config/buu`.
@@ -85,6 +172,37 @@ pub fn config_path() -> Option<PathBuf> {
 /// Directory of prompt templates (`prompts/<name>.md`).
 pub fn prompts_dir() -> Option<PathBuf> {
     config_dir().map(|d| d.join("prompts"))
+}
+
+/// The user's instructions for every project (`AGENTS.md` in the config directory).
+pub fn user_instructions() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("AGENTS.md"))
+}
+
+/// The user's skills for every project (`skills/` in the config directory).
+pub fn user_skills_dir() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("skills"))
+}
+
+/// The skill directories to load. `named` holds the ones from the config and the
+/// command line. An empty result means the harness default, `.agent/skills` in
+/// the working directory.
+///
+/// When the `user` directory exists it comes first, so a project skill replaces a
+/// user skill of the same name. The project default is then listed by path,
+/// because naming any directory turns the harness default off.
+pub fn skill_dirs(named: Vec<PathBuf>, user: Option<PathBuf>, cwd: &Path) -> Vec<PathBuf> {
+    let Some(user) = user.filter(|d| d.is_dir()) else {
+        return named;
+    };
+    let project = cwd.join(".agent/skills");
+    let mut dirs = vec![user];
+    if !named.is_empty() {
+        dirs.extend(named);
+    } else if project.is_dir() {
+        dirs.push(project);
+    }
+    dirs
 }
 
 /// Names of the MCP servers in the JSON file at `path`: the keys of `mcpServers`,
@@ -159,6 +277,113 @@ mod tests {
             (Some(false), Some(false), Some(false))
         );
         assert_eq!(Config::default().todos, None);
+    }
+
+    #[test]
+    fn the_users_skills_come_first_and_keep_the_project_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        let user = tmp.path().join("config/skills");
+        let cwd = tmp.path().join("project");
+        let project = cwd.join(".agent/skills");
+        let named = vec![PathBuf::from("/s")];
+        std::fs::create_dir_all(&cwd).unwrap();
+
+        // No user directory: nothing changes, and empty means the harness default.
+        assert_eq!(
+            skill_dirs(vec![], Some(user.clone()), &cwd),
+            [] as [PathBuf; 0]
+        );
+        assert_eq!(skill_dirs(named.clone(), None, &cwd), named);
+
+        std::fs::create_dir_all(&user).unwrap();
+        assert_eq!(
+            skill_dirs(vec![], Some(user.clone()), &cwd),
+            std::slice::from_ref(&user)
+        );
+        // Named directories stand in for the project default, as before.
+        assert_eq!(
+            skill_dirs(named.clone(), Some(user.clone()), &cwd),
+            [user.clone(), PathBuf::from("/s")]
+        );
+        std::fs::create_dir_all(&project).unwrap();
+        assert_eq!(
+            skill_dirs(vec![], Some(user.clone()), &cwd),
+            [user, project]
+        );
+    }
+
+    #[test]
+    fn an_agent_profile_replaces_the_keys_it_sets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("config.toml");
+        let agents = tmp.path().join("agents");
+        std::fs::create_dir(&agents).unwrap();
+        std::fs::write(
+            &config,
+            "model = \"anthropic/base\"\neffort = \"low\"\nprotect = [\".env\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            agents.join("planner.toml"),
+            "description = \"Plans work\"\nmodel = \"anthropic/plan\"\n\
+             instructions = \"Plan first.\"\nbuiltin_tools = [\"read\"]\n",
+        )
+        .unwrap();
+        let load = |name| Config::load_with_agent(Some(&config), Some(&agents), name);
+
+        let c = load(Some("planner")).unwrap();
+        assert_eq!(c.model.as_deref(), Some("anthropic/plan"));
+        assert_eq!(c.instructions.as_deref(), Some("Plan first."));
+        assert_eq!(c.builtin_tools, Some(vec!["read".to_owned()]));
+        assert_eq!(c.description.as_deref(), Some("Plans work"));
+        // Keys the profile leaves out keep the value of the config file.
+        assert_eq!(c.effort.as_deref(), Some("low"));
+        assert_eq!(c.protect, [".env"]);
+
+        // Without a profile the config file loads as before.
+        assert_eq!(load(None).unwrap().model.as_deref(), Some("anthropic/base"));
+        // A profile works without a config file.
+        let alone = Config::load_with_agent(None, Some(&agents), Some("planner")).unwrap();
+        assert_eq!(alone.model.as_deref(), Some("anthropic/plan"));
+        assert_eq!(alone.effort, None);
+    }
+
+    #[test]
+    fn a_missing_or_broken_agent_profile_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agents = tmp.path().join("agents");
+        let load = |name| Config::load_with_agent(None, Some(&agents), Some(name)).unwrap_err();
+
+        let err = load("planner");
+        assert!(
+            err.contains("planner") && err.contains("there are none"),
+            "{err}"
+        );
+
+        std::fs::create_dir(&agents).unwrap();
+        std::fs::write(agents.join("reviewer.toml"), "").unwrap();
+        std::fs::write(agents.join("broken.toml"), "flavor = \"x\"\n").unwrap();
+        std::fs::write(agents.join("notes.md"), "not a profile").unwrap();
+        assert_eq!(agent_names(&agents), ["broken", "reviewer"]);
+        let err = load("planner");
+        assert!(err.contains("profiles: broken, reviewer"), "{err}");
+        // An empty profile changes nothing.
+        let empty = Config::load_with_agent(None, Some(&agents), Some("reviewer")).unwrap();
+        assert_eq!(empty, Config::default());
+
+        let err = load("broken");
+        assert!(
+            err.contains("broken.toml") && err.contains("flavor"),
+            "{err}"
+        );
+        // A name is not a path.
+        for name in ["../reviewer", "a/b", ""] {
+            assert!(load(name).contains("not an agent profile name"), "{name}");
+        }
+        assert!(
+            Config::load_with_agent(None, None, Some("reviewer")).is_err(),
+            "no config directory"
+        );
     }
 
     #[test]
