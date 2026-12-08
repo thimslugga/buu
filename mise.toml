@@ -1,0 +1,43 @@
+# buu: development tools, installed by mise (https://mise.jdx.dev).
+#   mise trust && mise install
+#
+# The versions match the `lint` job in .github/workflows/ci.yml, the `release` job in
+# .github/workflows/release.yml and prek.toml. Change a version in both places.
+# No other file pins prek, cargo-deny, actionlint and zizmor.
+# Not here: podman and cross, which only `just build-container` and `just cross` need.
+
+min_version = "2026.1.0"
+
+[settings]
+# Rust comes from rust-toolchain.toml, with its components.
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+# Rust
+cargo-deny = "0.22.3"
+just = "1.58.0"
+
+# Python: scripts/bench_tui.py and the MCP test fixture. Both use only the standard library.
+python = "3.12"
+
+# Linters
+shellcheck = "0.11.0"
+hadolint = "2.15.1"
+oxlint = "1.96.0"
+"github:owenlamont/ryl" = "0.30.0"
+rumdl = "0.3.10"
+vale = "3.29.0"
+typos = "1.53.0"
+ls-lint = "2.3.2"
+"aqua:rhysd/actionlint" = "1.7.12"
+zizmor = "1.33.1"
+
+# Formatters
+shfmt = "3.14.1"
+"aqua:oxc-project/oxc/oxfmt" = "0.81.0"
+
+# Git
+prek = "0.6.1"
+git-cliff = "2.14.2"
+gitleaks = "8.30.1"
+

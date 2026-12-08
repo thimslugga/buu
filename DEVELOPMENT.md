@@ -9,6 +9,8 @@ Coding agents start with [AGENTS.md](AGENTS.md).
   `rustfmt` and `clippy`.
 - [`just`](https://just.systems) runs every task.
 - The tools below, on your `PATH`. `just check` fails if one is missing.
+- Or [mise](https://mise.jdx.dev), which installs all of them except `podman`. Run
+  `mise trust`, then `mise install`. `mise.toml` pins the versions.
 
 | Tool         | Used for                                         | Configuration                                                      |
 | ------------ | ------------------------------------------------ | ------------------------------------------------------------------ |
@@ -339,7 +341,7 @@ The other workflows:
 
 The workflows pin each action by commit, and Dependabot updates the pins. The `lint`
 job pins its tool versions in `env` and in the `install-action` step. Update those by
-hand, and keep them the same as the versions on your machine. Audit the workflows with
+hand, and keep them the same as the versions in `mise.toml`. Audit the workflows with
 `actionlint` and `zizmor .github/workflows` after you edit one. `.github/zizmor.yml`
 holds the zizmor settings.
 
