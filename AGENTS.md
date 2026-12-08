@@ -3,6 +3,10 @@
 buu is a terminal coding agent in Rust, built on the Strands harness crates.
 `README.md` is for users and `DEVELOPMENT.md` is for contributors.
 
+## Project layout
+
+- The contrib directory is used as an unorganized (or, at best, lightly organized) bin of various useful things contributed by the community around the software, but which is not necessarily a good candidate for being a proper part of the software
+
 ## Commands
 
 ```bash
@@ -10,6 +14,9 @@ just check                    # run before you report a change as done
 just fmt                      # format Rust, Markdown, shell and YAML
 just test                     # all tests, offline, with a scripted model
 just lint-prose               # lint Markdown prose with Vale
+```
+
+```bash
 cargo test --test driver NAME # one integration test
 ```
 
@@ -19,14 +26,13 @@ say which check you skipped.
 
 ## Rules
 
+- Keep secrets, credentials, API keys and passwords out of files. Read keys from the environment.
 - Do not commit or push unless asked. Do not use `--no-verify` unless asked.
 - Commit on `main` and push to `origin/main`. Do not create a feature branch unless asked.
 - Do not mention licensing or attribution unless asked.
 - Do not call a real model API unless asked. `just acceptance` does, and it costs money.
-- Keep secrets out of files. Read keys from the environment.
 - Do not change the pinned versions of `strands` and `strands-harness`. Read
   `docs/findings.md` before any change that touches them.
-- Edit files in this directory only.
 - Keep `scripts/install.sh` POSIX `sh`: no bash-only syntax, because users pipe it from
   `curl`. Test it with a copy under another name, run from outside the checkout.
 - Leave the base image digests in `Containerfile` to Dependabot. Keep its Rust version

@@ -3,35 +3,42 @@
 * text=auto eol=lf
 
 # Documentation and configuration.
-*.md text diff=markdown
-*.markdown text diff=markdown
-*.mmd text
 *.txt text
 *.json text
 *.jsonc text
 *.jsonl text
 *.yaml text
 *.yml text
+.yamllint text
 *.toml text
 *.xml text
 *.lock text
 .editorconfig text
 .gitattributes text
+.gitmodules text
+.mailmap text
 .gitignore text
+.kiroignore text
 .shellcheckrc text
 LICENSE text
 NOTICE text
 CHANGELOG text
+Makefile text
+justfile text
+.justfile text
 
 # Source files and Unix scripts.
-*.sh text diff=bash
-*.bash text diff=bash
-*.bats text diff=bash
-*.py text diff=python
-*.pyi text diff=python
-*.rb text diff=ruby
-*.go text diff=golang
-*.rs text diff=rust
+*.rs text eol=lf diff=rust
+*.go text eol=lf diff=golang
+*.py text eol=lf diff=python
+*.pyi text eol=lf diff=python
+*.sh text eol=lf diff=bash
+*.bash text eol=lf diff=bash
+*.bats text eol=lf diff=bash
+*.rb text eol=lf diff=ruby
+*.perl text eol=lf diff=perl
+*.pl text eol=lf diff=perl
+*.pm text eol=lf diff=perl
 *.js text
 *.jsx text
 *.mjs text
@@ -41,8 +48,9 @@ CHANGELOG text
 *.htm text diff=html
 *.css text diff=css
 *.scss text
-Makefile text
-justfile text
+*.md text diff=markdown
+*.markdown text diff=markdown
+*.mmd text
 
 # Match the Windows script line endings in .editorconfig.
 *.bat text eol=crlf
