@@ -1,6 +1,6 @@
 // Deny list: every call is allowed except the ones named here.
 //
-//   buu --policy policies/deny-list.cedar
+//   buu --policy contrib/policies/deny-list.cedar
 //
 // A `forbid` rule wins over every `permit` rule. In the interactive UI buu still
 // asks you about each `write`, `edit` and `shell` call that gets through. In print

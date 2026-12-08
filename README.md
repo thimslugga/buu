@@ -246,7 +246,7 @@ permit(principal, action == Action::"shell", resource)
 when { context.input.command like "cargo *" };
 ```
 
-The [`policies`](policies) directory has longer examples:
+The [`contrib/policies`](contrib/policies) directory has longer examples:
 
 - `read-only.cedar` lets the agent read, plan and delegate. It denies `write`, `edit`
   and `shell`.

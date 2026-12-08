@@ -1,6 +1,6 @@
 // Work on a Rust project: edit the source, run cargo, look at git.
 //
-//   buu --policy policies/cargo-project.cedar
+//   buu --policy contrib/policies/cargo-project.cedar
 //
 // The tool input is in `context.input`. `path` is absolute, so the rules match a
 // directory name anywhere in it.

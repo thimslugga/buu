@@ -497,7 +497,7 @@ async fn the_example_policies_allow_and_deny_what_they_say() {
         o.todos = true;
         o.policy = Some(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("policies")
+                .join("contrib/policies")
                 .join(file),
         );
         let mut driver = AgentDriver::new(o).await.unwrap();
