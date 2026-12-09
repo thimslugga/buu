@@ -10,10 +10,10 @@ buu is a terminal coding agent in Rust, built on the Strands harness crates.
 ## Commands
 
 ```bash
-just check                    # run before you report a change as done
-just fmt                      # format Rust, Markdown, shell and YAML
-just test                     # all tests, offline, with a scripted model
-just lint-prose               # lint Markdown prose with Vale
+just check      # run before you report a change as done
+just fmt        # format Rust, Markdown, shell and YAML
+just test       # all tests, offline, with a scripted model
+just lint-prose # lint Markdown prose with Vale
 ```
 
 ```bash

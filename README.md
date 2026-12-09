@@ -34,10 +34,10 @@ certificates. Build it with podman, then run it in your project:
 podman build --tag buu .
 
 podman run --rm -it \
-  --userns=keep-id:uid=1000,gid=1000 \
-  --volume "${PWD}:/work:Z" \
-  --env ANTHROPIC_API_KEY \
-  buu
+    --userns=keep-id:uid=1000,gid=1000 \
+    --volume "${PWD}:/work:Z" \
+    --env ANTHROPIC_API_KEY \
+    buu
 ```
 
 The project is mounted at `/work`, so buu saves sessions in your `.agent/sessions` and
