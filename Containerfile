@@ -17,7 +17,7 @@
 
 # Build stage: the Rust toolchain from rustup. Keep RUST_VERSION at or above
 # `rust-version` in Cargo.toml.
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:47a249649c57ca32b2d4bd5f46149383d5852610eb2c6230e33ce9c3ab8c8459 AS build
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda AS build
 ARG RUST_VERSION=1.99.1
 ENV RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/opt/cargo \
@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/opt/cargo/registry \
 
 # Runtime stage: the same Amazon Linux release, so the glibc matches. bash and the CA
 # certificates ship in the base image. git-core is enough for the `shell` tool.
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:47a249649c57ca32b2d4bd5f46149383d5852610eb2c6230e33ce9c3ab8c8459
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda
 
 RUN dnf install --assumeyes --setopt=install_weak_deps=False bash ca-certificates git-core shadow-utils \
     && dnf clean all \
