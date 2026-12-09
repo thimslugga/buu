@@ -1,9 +1,10 @@
 # buu: development tools, installed by mise (https://mise.jdx.dev).
 #   mise trust && mise install
 #
-# The versions match the `lint` job in .github/workflows/ci.yml, the `release` job in
-# .github/workflows/release.yml and prek.toml. Change a version in both places.
-# No other file pins prek, cargo-deny, actionlint and zizmor.
+# The `lint` job in .github/workflows/ci.yml installs from this file and mise.lock.
+# After you change a version here, run `mise lock` and commit both files.
+# git-cliff is also pinned in .github/workflows/release.yml, and gitleaks in prek.toml.
+# Keep those the same as the versions here.
 # Not here: podman and cross, which only `just build-container` and `just cross` need.
 
 min_version = "2026.1.0"
@@ -11,6 +12,8 @@ min_version = "2026.1.0"
 [settings]
 # Rust comes from rust-toolchain.toml, with its components.
 idiomatic_version_file_enable_tools = ["rust"]
+# mise.lock holds a download URL and a checksum for each tool on each platform.
+lockfile = true
 
 [tools]
 # Rust

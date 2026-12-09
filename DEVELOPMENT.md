@@ -10,7 +10,8 @@ Coding agents start with [AGENTS.md](AGENTS.md).
 - [`just`](https://just.systems) runs every task.
 - The tools below, on your `PATH`. `just check` fails if one is missing.
 - Or [mise](https://mise.jdx.dev), which installs all of them except `podman`. Run
-  `mise trust`, then `mise install`. `mise.toml` pins the versions.
+  `mise trust`, then `mise install`. `mise.toml` pins the versions, and CI uses the
+  same file.
 
 | Tool         | Used for                                         | Configuration                                                      |
 | ------------ | ------------------------------------------------ | ------------------------------------------------------------------ |
@@ -340,8 +341,10 @@ The other workflows:
 - `release.yml` runs when a `v*` tag is pushed.
 
 The workflows pin each action by commit, and Dependabot updates the pins. The `lint`
-job pins its tool versions in `env` and in the `install-action` step. Update those by
-hand, and keep them the same as the versions in `mise.toml`. Audit the workflows with
+job installs its tools with mise, at the versions in `mise.toml`. `mise.lock` records a
+download URL and a checksum for each tool, and CI refuses a download that differs.
+After you change a version in `mise.toml`, run `mise lock` and commit both files.
+Dependabot does not update these two files. Audit the workflows with
 `actionlint` and `zizmor .github/workflows` after you edit one. `.github/zizmor.yml`
 holds the zizmor settings.
 

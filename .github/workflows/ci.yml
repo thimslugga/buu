@@ -1,8 +1,8 @@
 # Checks for every pull request and for every push to main. The jobs run the same
 # recipes as `just check`, split so that the fast ones fail first.
 #
-# Actions are pinned by commit, and Dependabot updates them. The tool versions in the
-# `lint` job are pinned here by hand: Dependabot does not read them.
+# Actions are pinned by commit, and Dependabot updates them. The `lint` job gets its
+# tools from mise.toml and mise.lock, which Dependabot does not read.
 name: ci
 on:
   push:
@@ -23,37 +23,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      RUMDL_VERSION: 0.3.10
-      RYL_VERSION: 0.30.0
-      OXLINT_VERSION: 1.96.0
-      LS_LINT_VERSION: 2.3.2
-      HADOLINT_VERSION: 2.15.1
-      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
-      VALE_VERSION: 3.29.0
-      VALE_SHA256: 00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64
+      # The runner has rustup, and no lint needs Python.
+      MISE_DISABLE_TOOLS: rust,python
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a  # v2.90.12
+      # Installs the tools at the versions in mise.toml and puts them on the PATH. With
+      # mise.lock in the repository, the action installs with `--locked`: each download
+      # must have the URL and the checksum that the lock file records.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca  # v5.6.0
         with:
-          tool: just@1.58.0,typos@1.53.0,shfmt@3.14.1,shellcheck@0.11.0,oxfmt@0.81.0
-      - name: Install the other linters
-        run: |
-          pipx install "rumdl==${RUMDL_VERSION}"
-          pipx install "ryl==${RYL_VERSION}"
-          npm install --global --no-fund --no-audit \
-            "oxlint@${OXLINT_VERSION}" "@ls-lint/ls-lint@${LS_LINT_VERSION}"
-          bin="${HOME}/.local/bin"
-          mkdir -p "${bin}"
-          curl --fail --silent --show-error --location --output "${bin}/hadolint" \
-            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
-          echo "${HADOLINT_SHA256}  ${bin}/hadolint" | sha256sum --check
-          chmod +x "${bin}/hadolint"
-          curl --fail --silent --show-error --location --output "${RUNNER_TEMP}/vale.tar.gz" \
-            "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
-          echo "${VALE_SHA256}  ${RUNNER_TEMP}/vale.tar.gz" | sha256sum --check
-          tar --extract --gzip --file "${RUNNER_TEMP}/vale.tar.gz" --directory "${bin}" vale
+          version: 2026.12.3
       - name: Check formatting
         run: just fmt-check
       - name: Lint

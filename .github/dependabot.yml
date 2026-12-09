@@ -6,8 +6,9 @@
 # git-cliff leaves `build` and `ci` commits out of the changelog.
 #
 # Not covered, because Dependabot cannot read them: the packages pinned in
-# .vale.ini, the hook revisions in prek.toml, and the linter versions in the `lint`
-# job of .github/workflows/ci.yml. Update those by hand.
+# .vale.ini, the hook revisions in prek.toml, and the tool versions in mise.toml and
+# mise.lock, which the `lint` job of .github/workflows/ci.yml installs. Update those
+# by hand.
 # `rust-toolchain.toml` follows the floating `stable` channel. It has no pinned
 # version for Dependabot's `rust-toolchain` ecosystem to update.
 
