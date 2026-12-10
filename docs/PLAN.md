@@ -64,7 +64,7 @@ templates. Features to match:
 Deliberately out of scope for v1: sub-agent swarms (the harness's single `subagent` tool is on), plan mode, permission
 pop-ups beyond a simple approve/deny, IDE integration, a web UI.
 
-After v1, `buu --acp` serves the [Agent Client Protocol for editors](references/roadmap-ideas.md#acp-support).
+After v1, `buu --acp` serves the [Agent Client Protocol for editors](PROJECT_IDEAS.md#acp-support).
 
 ## Decisions to make early
 
@@ -168,7 +168,7 @@ Phases 0 through 6 are built. The check that is still open:
 - Run a real coding task in the interactive UI on a real terminal, with a live model.
   The sidebar numbers (context, speed, cache hits) have unit tests only.
 
-After that, the [roadmap ideas](references/roadmap-ideas.md) that remain wait for a need: request
+After that, the [project ideas](PROJECT_IDEAS.md) that remain wait for a need: request
 identifiers in RPC, and the later ACP milestones. The first ACP milestone is built and
 tested with a scripted model. No editor has driven it yet.
 

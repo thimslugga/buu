@@ -52,9 +52,23 @@ https://crates.io/crates/aws-sdk-bedrockruntime
 
 https://github.com/64bit/async-openai
 
+## GUI
+
+https://gpui.rs
+
+https://gpui-kit.com
+
+https://pop-os.github.io/libcosmic-book/
+
+https://dioxuslabs.com/
+
+https://github.com/linebender/xilem
+
 ## TUI
 
 https://ratatui.rs
+
+https://crates.io/crates/ratatui
 
 ratatui-textarea
 ratatui-image
