@@ -38,11 +38,6 @@ irreversible) or when confusion persists after investigation.
 **The test:** would a senior engineer call this overcomplicated? If yes,
 simplify.
 
-This principle overlaps the `ponytail` skill, which covers it in depth
-(intensity levels, the 7-rung ladder, when not to be lazy). When both skills
-are loaded, `ponytail` is the authority on simplicity; this section is the
-summary.
-
 ## 3. Surgical Changes
 
 **Touch only what you must. Clean up only your own mess.**

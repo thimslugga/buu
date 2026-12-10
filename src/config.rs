@@ -396,4 +396,33 @@ mod tests {
         let c = Config::load(Path::new("/nonexistent/buu.toml")).unwrap();
         assert_eq!(c, Config::default());
     }
+
+    #[test]
+    fn the_example_profiles_load() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("contrib/agents");
+        let names = agent_names(&dir);
+        assert_eq!(
+            names,
+            [
+                "buu",
+                "default",
+                "implementer",
+                "planner",
+                "researcher",
+                "reviewer"
+            ]
+        );
+        for name in names {
+            let c = Config::load_with_agent(None, Some(&dir), Some(&name)).unwrap();
+            assert!(c.description.is_some(), "{name}");
+            // A profile is shared, so it leaves the model to the user's config.
+            assert_eq!(c.model, None, "{name}");
+            for tool in c.builtin_tools.iter().flatten() {
+                assert!(
+                    ["read", "write", "edit", "shell"].contains(&tool.as_str()),
+                    "{name}: {tool}"
+                );
+            }
+        }
+    }
 }

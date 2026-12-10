@@ -1,0 +1,11 @@
+# buu agent profile. Copy it to ~/.config/buu/agents/ and start it with `buu --agent buu`.
+# A key here replaces the same key of config.toml. No profile sets `model`, so yours stays.
+
+description = "Everyday coding work: small changes, tested before the report"
+effort = "high"
+builtin_tools = ["read", "write", "edit", "shell"]
+instructions = """
+Make the smallest change that completes the task. Use the helpers and the patterns that
+the project already has. After a change, run the tests and the linters of the project.
+Report the commands that you ran, and say which check failed or was skipped.
+"""

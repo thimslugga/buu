@@ -1,10 +1,10 @@
-# Buu Agents Harness
+# Buu Agent Harness
 
 [![Round pink buu mascot laughing in a purple cape](docs/images/buu-avatar.webp)](docs/images/buu.png)
 
 A minimal Rust-based coding agent built on the
 [Strands harness SDK](https://github.com/strands-agents/harness-sdk). Both `strands`
-and `strands-harness` are pinned to `=0.1.0` (developer preview).
+and `strands-harness` are pinned to the current developer preview release `=0.1.0`.
 
 ## Overview
 
@@ -31,7 +31,7 @@ The `Containerfile` builds a custom image with buu, `bash`, `git` and the CA
 certificates. Build it with podman, then run it in your project:
 
 ```bash
-podman build --tag buu .
+podman build --tag buu . -f ./Containerfile
 
 podman run --rm -it \
     --userns=keep-id:uid=1000,gid=1000 \
@@ -191,7 +191,8 @@ A profile is a named set of config keys for one kind of work. Write it as
 `~/.config/buu/agents/<name>.toml` and start it with `buu --agent <name>`. It takes the
 same keys as `config.toml`, and a key in the profile replaces that key of the config
 file. `description` says what the profile is for, and the interactive UI shows it at
-the start. An example, `~/.config/buu/agents/planner.toml`:
+the start. The [`contrib/agents`](contrib/agents) directory has profiles to copy. An
+example, `~/.config/buu/agents/planner.toml`:
 
 ```toml
 description = "Plans the work and changes no file"

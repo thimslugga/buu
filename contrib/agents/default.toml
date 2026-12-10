@@ -1,0 +1,11 @@
+# buu agent profile. Copy it to ~/.config/buu/agents/ and start it with `buu --agent default`.
+# A key here replaces the same key of config.toml. No profile sets `model`, so yours stays.
+
+# The settings that buu starts with, written out. Copy it to begin a profile of your own.
+description = "General coding work with the default settings"
+effort = "auto"
+approval = "ask"
+builtin_tools = ["read", "write", "edit", "shell"]
+subagent = true
+monty = true
+todos = true
