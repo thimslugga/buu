@@ -11,18 +11,34 @@
 # A user's own agent instructions
 AGENTS.local.md
 
+# Logs and local data
+logs/
+*.log
+*.pid
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Node
+node_modules/
+
+# Python
+*.pyc
+*.pyo
+*.pyd
+__pycache__/
+venv
+.venv
+
 # Lint caches
 .rumdl_cache/
 .ryl_cache/
-
-# Vale downloads styles here. Track the project and commit vocabularies.
-.github/styles/*
-!.github/styles/config/
-.github/styles/config/*
-!.github/styles/config/vocabularies/
-.github/styles/config/vocabularies/*
-!.github/styles/config/vocabularies/buu/
-!.github/styles/config/vocabularies/commits/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.cache/
 
 # Environments and secrets
 .env
@@ -31,17 +47,21 @@ AGENTS.local.md
 .envrc
 .aws/
 
-# Logs and local data
-logs/
-*.log
-*.pid
-
-# OS and editors
+# OS
 .DS_Store
+Thumbs.db
+
+# Editors
 *.swp
-.idea/*
+
+# VSCode
 .vscode/*
+!.vscode/extensions.json
 !.vscode/settings.json
+
+.idea/*
+
+# Zed
 .zed/*
 
 # Kiro
@@ -64,3 +84,12 @@ CLAUDE.local.md
 # Git worktrees
 worktrees/
 .worktrees/
+
+# Vale downloads styles here. Track the project and commit vocabularies.
+.github/styles/*
+!.github/styles/config/
+.github/styles/config/*
+!.github/styles/config/vocabularies/
+.github/styles/config/vocabularies/*
+!.github/styles/config/vocabularies/buu/
+!.github/styles/config/vocabularies/commits/

@@ -1,4 +1,16 @@
 # rustfmt: https://rust-lang.github.io/rustfmt/
+
+# Rust language edition to be used by the parser.
 edition = "2024"
 max_width = 100
+
+# Line endings will be converted to \n.
 newline_style = "Unix"
+
+# Format comments.
+wrap_comments = true
+format_code_in_doc_comments = true
+comment_width = 100
+
+# Third party code is formatted upstream.
+ignore = ["third_party/rust/**/crate"]

@@ -224,7 +224,14 @@ so they show up but do not block.
   message rules. A section for commit messages in `.vale.ini` makes `vale .` lint
   every file in the tree, about ten times slower.
 - **Ignored paths.** `target/`, `.agent/`, the styles directory, `tests/fixtures/`,
-  `CHANGELOG.md` and `docs/notes.md`.
+  `CHANGELOG.md`, `docs/notes.md`, the `contrib/` directory and the web clippings. Also
+  the rule files that agent plugins install: `.kiro/steering/ponytail.md`,
+  `.agents/rules/ponytail.md` and `.github/copilot-instructions.md`.
+- **Web clippings.** Every file in `docs/references/` is a copy of an article or a
+  paper. Vale and `typos` skip them, because the prose is not
+  the project's. `rumdl` still checks their layout. Name a clipping in kebab-case, keep
+  its title, source and author in the front matter, and tag its code blocks `text`.
+  The code-block formatters then leave the code as the source has it.
 
 ## Secrets
 

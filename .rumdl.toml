@@ -6,16 +6,25 @@ include = ["**/*.md"]
 # Exclude files and directories
 exclude = [
     ".git",
+    ".cvs",
+    ".svn",
+    ".hg",
+    ".bzr",
+    "third_party",
+    "third-party",
     "vendor",
     "node_modules",
     "venv",
     ".venv",
     "build",
     "dist",
+    "target",
     "*.tmp.md",
     "docs/generated/**",
     "docs/notes.md",
-    "skills/**",
+    "contrib/**",
+    ".kiro/steering/ponytail.md",
+    ".github/copilot-instructions.md",
     "CHANGELOG.md",
 ]
 

@@ -1,4 +1,6 @@
-# buu: project tasks. Run `just` to list them.
+#!/usr/bin/env just --justfile
+
+# buu: project tasks.
 # Needs: cargo, cargo-deny, rumdl, ryl, shellcheck, shfmt, typos, prek, git-cliff,
 # hadolint, oxfmt, oxlint, ls-lint, gitleaks (`just lint-secrets` only; the prek hook builds its own copy), vale
 # (`just lint-prose`), and podman (`just build-container` and `just cross` only).
@@ -6,13 +8,59 @@
 set positional-arguments
 set dotenv-load := false
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
+
+project_root            := justfile_directory()
 
 bin := "target/debug/buu"
 
 # List the recipes.
 [private]
 default:
-    @just --list --unsorted
+    @just --justfile "{{justfile()}}" --list --unsorted
+    @echo ""
+    @echo "Available variables:"
+    @just --justfile "{{justfile()}}" --evaluate | sed 's/^/    /'
+    @echo ""
+    @echo "Override variables using 'just key=value ...' (also ALL_UPPERCASE ones)"
+
+# Return system information
+system-info:
+    @echo "os: {{os()}}"
+    @echo "family: {{os_family()}}"
+    @echo "architecture: {{arch()}}"
+    @echo "home directory: {{ home_directory() }}"
+
+# Edit this project in Zed
+edit:
+    zed {{ project_root }}
+
+# Rust
+
+# Install and setup rust toolchain
+install-rust:
+    #!/usr/bin/env bash
+    curl --proto '=https' --tlsv1.2 -sSf 'https://sh.rustup.rs' | sh -s -- -y
+    echo "sourcing $HOME/.cargo/env..."
+    source $HOME/.cargo/env
+
+rustup *args:
+    rustup {{ args }}
+
+rust-add-component *args:
+    rustup component add {{ args }}
+
+rust-update:
+    just rustup update
+
+rust-add-rustfmt:
+    just rust-add-component rustfmt
+
+rust-add-clippy:
+    just rust-add-component clippy
+
+rust-add-rust-src:
+    just rust-add-component rust-src
 
 # ---- build -----------------------------------------------------------------
 
@@ -79,93 +127,83 @@ bench-tui *args: build-release
 
 # ---- format ----------------------------------------------------------------
 
-# Format everything: Rust, Markdown, shell, YAML.
+# Format everything: Rust, shell scripts, TOML, JSON, YAML, Markdown, etc.
 [group('format')]
-fmt: fmt-rust fmt-md fmt-sh fmt-yaml fmt-json
+fmt: fmt-rust fmt-sh fmt-json fmt-yaml fmt-md
 
-# Format Rust.
+# Check formatting without changing files
+[group('format')]
+fmt-check:
+    cargo fmt --all -- --check
+    shfmt -d scripts
+    oxfmt --check
+    rumdl fmt --check .
+
+# Format Rust
 [group('format')]
 fmt-rust:
     cargo fmt --all
 
-# Format Markdown.
-[group('format')]
-fmt-md:
-    rumdl fmt .
-
-# Format shell scripts.
+# Format shell scripts
 [group('format')]
 fmt-sh:
     shfmt -w scripts
 
-# Format YAML.
-[group('format')]
-fmt-yaml:
-    ryl format .
-
-# Format JSON.
+# Format JSON
 [group('format')]
 fmt-json:
     oxfmt
 
-# Check formatting without changing files.
+# Format YAML
 [group('format')]
-fmt-check:
-    cargo fmt --all -- --check
-    rumdl fmt --check .
-    shfmt -d scripts
-    oxfmt --check
+fmt-yaml:
+    ryl format .
+
+# Format Markdown
+[group('format')]
+fmt-md:
+    rumdl fmt .
 
 # ---- lint ------------------------------------------------------------------
 
-# Run every linter.
+# Run every linter
 [group('lint')]
 lint: lint-rust lint-md lint-sh lint-yaml lint-js lint-names lint-container lint-typos lint-deny lint-prose
 
-# Clippy with warnings as errors.
+# Lint Rust via Clippy with warnings as errors
 [group('lint')]
 lint-rust:
     cargo clippy --all-targets -- -D warnings
 
-# Lint Markdown.
+# Check advisories, licenses, bans and sources.
 [group('lint')]
-lint-md:
-    rumdl check .
+lint-deny:
+    cargo deny check
 
-# Lint shell scripts.
+# Lint shell scripts
 [group('lint')]
 lint-sh:
     shellcheck scripts/*.sh
-
-# Lint YAML.
-[group('lint')]
-lint-yaml:
-    ryl check .
 
 # Lint JavaScript and TypeScript. There are none yet, so this passes with no files.
 [group('lint')]
 lint-js:
     oxlint --no-error-on-unmatched-pattern
 
-# Check file and directory names.
-[group('lint')]
-lint-names:
-    ls-lint
-
-# Lint the Containerfile.
+# Lint Containerfile
 [group('lint')]
 lint-container:
     hadolint Containerfile
 
-# Check spelling in code and docs.
+# Lint YAML
 [group('lint')]
-lint-typos:
-    typos
+lint-yaml:
+    ryl check .
 
-# Check advisories, licenses, bans and sources.
+# Lint Markdown
 [group('lint')]
-lint-deny:
-    cargo deny check
+lint-md:
+    rumdl check .
 
 # Install the Vale styles (Google, ai-tells) into .github/styles. Run once, and after editing .vale.ini.
 [group('lint')]
@@ -176,6 +214,16 @@ vale-sync:
 [group('lint')]
 lint-prose *args:
     vale --no-global "$@" .
+
+# Check spelling in code and docs.
+[group('lint')]
+lint-typos:
+    typos
+
+# Check file and directory names
+[group('lint')]
+lint-names:
+    ls-lint
 
 # Scan the working tree for secrets (needs gitleaks on PATH).
 [group('lint')]

@@ -13,4 +13,6 @@ extend-exclude = [
     "LICENSE",
     "Cargo.lock",
     "deny.toml",
+    # Web clippings: someone else's text.
+    "docs/references/",
 ]

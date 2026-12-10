@@ -30,6 +30,10 @@ shell_variant = bash
 [*.{cmd,bat,ps1}]
 end_of_line = crlf
 
+[justfile]
+indent_style = space
+indent_size = 4
+
 [Makefile]
 indent_style = tab
 indent_size = 4
@@ -101,11 +105,15 @@ indent_size = 4
 indent_size = 4
 indent_style = space
 
-[*.{json,jsonc,jsonl,json5}]
+[*.{json,jsonc,json5,ignition,ign}]
 indent_style = space
 indent_size = 2
 
-[package.json]
+[*.{tf,tfvars,tf.json}]
+indent_style = space
+indent_size = 2
+
+[*.{pkr.hcl,pkr.hcl.json}]
 indent_style = space
 indent_size = 2
 
@@ -123,18 +131,10 @@ indent_style = space
 indent_size = 2
 insert_final_newline = unset
 
-[*.{ini,cfg,conf}]
+[*.{ini,cfg,conf,service,timer,volume,container}]
 indent_style = space
 indent_size = 4
 trim_trailing_whitespace = false
-
-[*.{tf,tfvars,tf.json}]
-indent_style = space
-indent_size = 2
-
-[*.{pkr.hcl,pkr.hcl.json}]
-indent_style = space
-indent_size = 2
 
 [*.{csv,tsv}]
 indent_style = space

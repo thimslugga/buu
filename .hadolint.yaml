@@ -1,4 +1,7 @@
+# .hadolint.yaml
+
 # Hadolint configuration for the Containerfile. `just lint-container` reads it.
+
 failure-threshold: warning
 
 # Only the pinned registries below may supply a base image.
@@ -6,6 +9,5 @@ trustedRegistries:
   - public.ecr.aws
 
 ignored:
-  # DL3041: do not pin dnf package versions. The base image is pinned by digest, and
-  # Amazon Linux drops old package versions from its repositories.
+  # DL3041: do not pin dnf package versions. The base image is pinned by digest.
   - DL3041

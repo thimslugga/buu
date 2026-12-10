@@ -21,4 +21,5 @@ ignore:
   - .git
   - .agent
   - .github/styles
+  - .github/ISSUE_TEMPLATE
   - target
