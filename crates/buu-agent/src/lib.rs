@@ -5,6 +5,7 @@ pub mod cli_tools;
 pub mod driver;
 pub mod exit;
 pub mod extension;
+pub mod models;
 pub mod protect;
 pub mod sandbox;
 pub mod service;

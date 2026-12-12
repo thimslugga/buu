@@ -87,13 +87,14 @@ same. `/model <provider/name>` works as before.
 6. Enter closes the picker and switches the model through `Command::SwitchModel`, the
    path that `/model` uses. During a run, the switch waits until the run ends, because
    commands run in order.
-7. An approval request takes the keys first. buu draws it over the open picker.
+7. An approval request takes the keys first. The picker covers the conversation only, and
+   the approval prompt in the input box remains in view.
 
 | Key                    | What it does                                                 |
 | ---------------------- | ------------------------------------------------------------ |
 | Up, Down               | Move the cursor over the entries that can be selected        |
 | PageUp, PageDown       | Move one page                                                |
-| A letter, digit, `-`   | Add to the filter. It matches the id and the label, any case |
+| A printable character  | Add to the filter. It matches the id and the label, any case |
 | Backspace              | Delete the last character of the filter                      |
 | Enter                  | Select the entry and close                                   |
 | Esc, Ctrl-C            | Close with no change. A run in progress goes on              |
@@ -156,19 +157,20 @@ its own task and takes the result from a channel in its event loop.
 Rules for the live lookup:
 
 - Anthropic: `GET {base}/v1/models?limit=1000` with the headers `x-api-key` and
-  `anthropic-version: 2023-06-01`. The base is `ANTHROPIC_BASE_URL`, or
+  `anthropic-version: 2026-10-21`, the version that `strands` 0.1.0 sends. The base is `ANTHROPIC_BASE_URL`, or
   `https://api.anthropic.com`. The label is `display_name`. Keep the order of the reply.
 - OpenAI: `GET {base}/models` with `Authorization: Bearer`. The base is
   `OPENAI_BASE_URL`, or `https://api.openai.com/v1`. Keep an id that starts with `gpt-`,
   or with `o` and a digit. Drop an id that contains `embedding`, `audio`, `realtime`,
   `tts`, `transcribe`, `image`, `search` or `instruct`. Sort by `created`, newest first.
 - Each request has a 5 second limit, and the two requests run in parallel. Read one
-  page only.
+  page only, and at most 4 MiB of it.
+- Do not follow a redirect. A redirect to another host must not get the key.
 - Treat the reply as untrusted text. Drop control characters from ids and labels, drop an
   id longer than 128 characters, and keep at most 200 entries for each provider.
 - On any failure, keep the built-in entries and set `Source::LiveFailed` with a short
-  reason: `timeout`, `no network`, or `HTTP 401`. The reason never has the key or the
-  body of the reply.
+  reason, such as `timeout`, `no network`, `HTTP 401`, `bad reply` or `empty reply`.
+  The reason never has the key or the body of the reply.
 
 The built-in list is a constant table in `models.rs`. Take the ids from
 `model-info.json` in the `strands` 0.1.0 crate and from `DEFAULT_ANTHROPIC_MODEL` in
@@ -181,12 +183,12 @@ In `buu-tui`:
 - A new `overlay.rs` has a list overlay. It takes header rows and entry rows, and it
   has the cursor, the filter, the scroll, and the drawing. It does not know about models.
   [RFC-0003](0003-config-command.md) uses it for `/config`.
-- A new `picker.rs` turns the catalog into overlay rows and handles Enter.
-- `App` gets `catalog: Vec<ProviderModels>` and `picker: Option<Picker>`. The catalog
+- A new `picker.rs` turns the catalog into overlay rows.
+- `App` gets `catalog: Vec<ProviderModels>` and `picker: Option<Overlay>`. The catalog
   starts as `models::builtin` and keeps the last live answer between opens.
 - `KeyOutcome` gets `SwitchModel(String)`. `on_key` sends keys to the picker after the
   approval branch, and `run` turns the outcome into `Command::SwitchModel`.
-- `draw` draws the picker last, in a centered box that fits inside the terminal. A list
+- `draw` draws the picker last, in a centered box that fits inside the conversation area. A list
   taller than the box scrolls with the cursor.
 
 ### Tasks for the worker
@@ -195,7 +197,7 @@ In `buu-tui`:
    `strands-harness-0.1.0/src/models.rs` uses `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`.
    Correct the rules in this RFC where a detail differs, before any code.
 2. Add `reqwest` to `[workspace.dependencies]` with `default-features = false` and the
-   features `rustls` and `json`, then to `crates/buu-agent/Cargo.toml`. Confirm that
+   feature `rustls`, then to `crates/buu-agent/Cargo.toml`. Confirm that
    `git diff Cargo.lock` shows only the new edge under `buu-agent`. Run `just lint-deny`.
 3. Write `crates/buu-agent/src/models.rs` with `Env`, the built-in table, the
    credential rules, the parsing and `list`. Export it from `lib.rs`.
@@ -275,10 +277,12 @@ commands do not change. buu stores nothing new. To roll back, revert the commit.
 
 ## Open questions
 
-1. Which ids go into the built-in list? A proposal for `anthropic`:
-   `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`.
-   For `bedrock`, the same four with the `global.anthropic.` prefix. For `openai` and
-   `bedrock-mantle`, the worker proposes the newest ids from `model-info.json`.
+1. Is the built-in list right? For `anthropic` it has `claude-fable-5-2`,
+   `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`. For `bedrock` it has
+   the same four with the `global.anthropic.` prefix. For `openai` it has `gpt-6.2-sol`,
+   `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` and `gpt-5.6`. For
+   `bedrock-mantle` it has `openai.gpt-6.1-sol`, `openai.gpt-6.1-terra` and
+   `openai.gpt-5.6-luna`.
 2. The AWS rule is only a guess. Does a dim Bedrock entry stay locked? The other
    choice is that Enter selects it and shows a warning.
 3. Does the RPC protocol get a `list_models` message in a later change?

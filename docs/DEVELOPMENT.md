@@ -89,9 +89,11 @@ optional front ends.
 | `buu-tui`    | `lib.rs`          | The interactive terminal UI: state, keys, layout and the event loop                  |
 | `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
 | `buu-tui`    | `commands.rs`     | Slash commands and prompt templates                                                  |
+| `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`            |
 | `buu-agent`  | `driver.rs`       | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
 | `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                            |
 | `buu-agent`  | `service.rs`      | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
+| `buu-agent`  | `models.rs`       | Builds the model list of `/models` from a built-in table and a live lookup           |
 | `buu-agent`  | `extension.rs`    | The `Extension` trait for compiled-in tools and plugins                              |
 | `buu-agent`  | `protect.rs`      | The path-protection plugin                                                           |
 | `buu-agent`  | `sandbox.rs`      | Wraps `shell` commands in bubblewrap                                                 |

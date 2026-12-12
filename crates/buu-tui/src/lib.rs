@@ -4,12 +4,15 @@
 //! be tested without a terminal. `run` wires it to crossterm and a `Service`.
 //!
 //! The submodules do the drawing: `transcript` (messages, tool calls, diffs),
-//! `markdown`, `highlight`, `sidebar`, `theme` and `text` (wrapping).
+//! `markdown`, `highlight`, `sidebar`, `theme` and `text` (wrapping). `overlay` is
+//! a list in a box over the conversation, and `picker` fills it for `/models`.
 
 pub mod commands;
 pub mod highlight;
 pub mod markdown;
 pub mod num;
+pub mod overlay;
+pub mod picker;
 pub mod sidebar;
 pub mod text;
 pub mod theme;
@@ -31,7 +34,9 @@ use tokio::sync::mpsc;
 use unicode_width::UnicodeWidthChar;
 
 use crate::commands::Action;
+use crate::overlay::{Outcome, Overlay};
 use buu_agent::driver::{ApprovalRequest, Todo, UiEvent};
+use buu_agent::models::{self, ProviderModels};
 use buu_agent::service::{Command, Service};
 use buu_config::sessions;
 
@@ -79,6 +84,8 @@ pub enum KeyOutcome {
     Cancel,
     Quit,
     Approve(bool),
+    /// The user selected this model in the picker.
+    SwitchModel(String),
 }
 
 /// Token counts of the session, for the sidebar.
@@ -149,6 +156,12 @@ pub struct App {
     /// Name of the working directory, and its git branch.
     pub project: String,
     pub branch: Option<String>,
+    /// The models that `/models` lists. It keeps the last live answer between opens.
+    pub catalog: Vec<ProviderModels>,
+    /// The `/models` picker, when it is open.
+    pub picker: Option<Overlay>,
+    /// The task of the last live lookup of the models.
+    lookup: Option<tokio::task::JoinHandle<()>>,
     /// When the oldest unfinished prompt was sent.
     run_started: Option<Instant>,
     cache: RefCell<RowCache>,
@@ -183,6 +196,9 @@ impl App {
             todos: Vec::new(),
             project: String::new(),
             branch: None,
+            catalog: Vec::new(),
+            picker: None,
+            lookup: None,
             run_started: None,
             cache: RefCell::new(RowCache::default()),
             dirty_from: Cell::new(0),
@@ -260,6 +276,21 @@ impl App {
             .unwrap_or(0);
         if stop(&mut self.items[from..], why) {
             self.touch(from);
+        }
+    }
+
+    /// Opens the `/models` picker with the catalog as it is now.
+    pub fn open_picker(&mut self) {
+        let rows = picker::rows(&self.catalog, &self.model);
+        self.picker = Some(Overlay::new(picker::TITLE, rows, &self.model));
+    }
+
+    /// A lookup answered: an open picker shows the new models.
+    pub fn set_catalog(&mut self, catalog: Vec<ProviderModels>) {
+        self.catalog = catalog;
+        let rows = picker::rows(&self.catalog, &self.model);
+        if let Some(p) = &mut self.picker {
+            p.set_rows(rows);
         }
     }
 
@@ -415,6 +446,20 @@ impl App {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => KeyOutcome::Approve(true),
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => KeyOutcome::Approve(false),
                 _ => KeyOutcome::None,
+            };
+        }
+        // The picker takes the keys after an approval, so Esc closes it and a run goes on.
+        if let Some(p) = &mut self.picker {
+            return match p.on_key(key) {
+                Outcome::None => KeyOutcome::None,
+                Outcome::Close => {
+                    self.picker = None;
+                    KeyOutcome::None
+                }
+                Outcome::Select(model) => {
+                    self.picker = None;
+                    KeyOutcome::SwitchModel(model)
+                }
             };
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -800,6 +845,10 @@ pub fn draw(f: &mut Frame, app: &App) {
             (input.y + 1 + num::cells(row)).min(input.y + input.height.saturating_sub(2)),
         ));
     }
+    // Over the conversation only: an approval prompt in the composer stays in view.
+    if let Some(p) = &app.picker {
+        p.draw(f, conv, t);
+    }
 }
 
 /// The conversation: the last rows that fit, shifted up by `scroll`.
@@ -934,8 +983,15 @@ pub struct Options {
     pub notices: Vec<String>,
 }
 
-/// Carries out what a submitted line asks for.
-fn act(app: &mut App, svc: &Service, action: Action, session_root: &Path) {
+/// Carries out what a submitted line asks for. `lookup` takes the answer of a model
+/// lookup, which runs on its own task because the service is busy during a run.
+fn act(
+    app: &mut App,
+    svc: &Service,
+    action: Action,
+    session_root: &Path,
+    lookup: &mpsc::UnboundedSender<Vec<ProviderModels>>,
+) {
     let send = |command: Command| {
         let _ = svc.commands.send(command);
     };
@@ -952,6 +1008,21 @@ fn act(app: &mut App, svc: &Service, action: Action, session_root: &Path) {
         Action::Fork => send(Command::Fork),
         Action::NewSession => send(Command::NewSession),
         Action::SwitchModel(m) => send(Command::SwitchModel(m)),
+        Action::Models => {
+            app.open_picker();
+            // One lookup at a time.
+            if app
+                .lookup
+                .as_ref()
+                .is_none_or(tokio::task::JoinHandle::is_finished)
+            {
+                let lookup = lookup.clone();
+                app.lookup = Some(tokio::spawn(async move {
+                    let env = models::Env::from_process();
+                    let _ = lookup.send(models::list(&env).await);
+                }));
+            }
+        }
         Action::Resume(id) => send(Command::Resume(id)),
         Action::ListSessions => {
             let list = sessions::list(session_root);
@@ -1010,6 +1081,8 @@ pub async fn run(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     app.branch = git_branch(&cwd);
+    app.catalog = models::builtin(&models::Env::from_process());
+    let (lookup_tx, mut lookup_rx) = mpsc::unbounded_channel();
     for note in notices {
         app.notice(note);
     }
@@ -1037,9 +1110,12 @@ pub async fn run(
                         app.approval = None;
                         if let Some(r) = pending_reply.take() { let _ = r.send(yes); }
                     }
+                    KeyOutcome::SwitchModel(m) => {
+                        let _ = svc.commands.send(Command::SwitchModel(m));
+                    }
                     KeyOutcome::Submit(line) => {
                         let action = commands::parse(&line, prompts_dir.as_deref());
-                        act(&mut app, &svc, action, &session_root);
+                        act(&mut app, &svc, action, &session_root, &lookup_tx);
                     }
                 }
             }
@@ -1050,6 +1126,7 @@ pub async fn run(
                 }
                 app.apply_event(ev);
             }
+            Some(catalog) = lookup_rx.recv() => app.set_catalog(catalog),
             Some(req) = approvals.recv(), if app.approval.is_none() => {
                 pending_reply = Some(req.reply);
                 app.approval = Some(req.prompt);
@@ -1137,6 +1214,133 @@ mod tests {
             context_window: Some(200_000),
             ms,
         }
+    }
+
+    /// An app with the built-in models, where only these variables are set.
+    fn app_with_models(model: &str, vars: &[&str]) -> App {
+        let env = models::Env {
+            vars: vars
+                .iter()
+                .map(|k| ((*k).to_owned(), "x".to_owned()))
+                .collect(),
+            home: None,
+        };
+        let mut app = App::new(model.into(), "s".into());
+        app.catalog = models::builtin(&env);
+        app
+    }
+
+    #[test]
+    fn the_picker_selects_a_model() {
+        let mut app = app_with_models("m", &["ANTHROPIC_API_KEY"]);
+        app.open_picker();
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            KeyOutcome::SwitchModel("anthropic/claude-opus-5-5".into())
+        );
+        assert!(app.picker.is_none());
+        assert_eq!(app.input, "", "the picker took the keys");
+    }
+
+    #[test]
+    fn the_picker_skips_a_provider_without_credentials() {
+        let mut app = app_with_models(
+            "anthropic/claude-haiku-5-5",
+            &["ANTHROPIC_API_KEY", "AWS_PROFILE"],
+        );
+        app.open_picker();
+        // The cursor starts on the current model, the last one of its provider.
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            KeyOutcome::SwitchModel("bedrock/global.anthropic.claude-fable-5-2".into())
+        );
+    }
+
+    #[test]
+    fn the_picker_shows_the_providers_and_marks_the_current_model() {
+        let mut app = app_with_models("anthropic/claude-opus-5-5", &["ANTHROPIC_API_KEY"]);
+        app.open_picker();
+        let s = screen(&app, 80, 40);
+        assert!(s.contains("┌ models "), "{s}");
+        assert!(s.contains("anthropic · built-in"), "{s}");
+        assert!(s.contains("openai · set OPENAI_API_KEY"), "{s}");
+        assert!(
+            s.contains("bedrock · set AWS_PROFILE or AWS_ACCESS_KEY_ID"),
+            "{s}"
+        );
+        assert!(s.contains("bedrock-mantle · set AWS_PROFILE"), "{s}");
+        assert!(s.contains("● anthropic/claude-opus-5-5"), "{s}");
+        assert_eq!(s.matches('●').count(), 1, "{s}");
+
+        type_str(&mut app, "opus");
+        let s = screen(&app, 80, 40);
+        assert!(s.contains("> opus"), "{s}");
+        assert!(s.contains("anthropic/claude-opus-5-5"), "{s}");
+        assert!(!s.contains("haiku") && !s.contains("gpt-"), "{s}");
+
+        // The box fits a small terminal, and the list scrolls to the cursor.
+        let s = screen(&app, 30, 8);
+        assert!(s.contains("models") && s.contains("> opus"), "{s}");
+    }
+
+    #[test]
+    fn esc_closes_the_picker_and_the_run_goes_on() {
+        let mut app = app_with_models("m", &["ANTHROPIC_API_KEY"]);
+        app.push_user("work".into());
+        app.open_picker();
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::None);
+        assert!(app.picker.is_none() && app.running());
+        app.open_picker();
+        assert_eq!(app.on_key(ctrl('c')), KeyOutcome::None);
+        assert!(app.picker.is_none() && app.running());
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::Cancel);
+    }
+
+    #[test]
+    fn an_approval_takes_the_keys_before_the_picker() {
+        let mut app = app_with_models("m", &["ANTHROPIC_API_KEY"]);
+        app.open_picker();
+        app.approval = Some("run `ls`?".into());
+        assert_eq!(
+            app.on_key(key(KeyCode::Char('y'))),
+            KeyOutcome::Approve(true)
+        );
+        assert!(app.picker.is_some());
+        let s = screen(&app, 80, 30);
+        assert!(s.contains("approve?") && s.contains("run `ls`?"), "{s}");
+    }
+
+    #[test]
+    fn a_live_answer_replaces_the_models_under_an_open_picker() {
+        let mut app = app_with_models("m", &["ANTHROPIC_API_KEY"]);
+        app.open_picker();
+        app.on_key(key(KeyCode::Down));
+        let mut live = app.catalog.clone();
+        live[0].source = models::Source::Live;
+        live[0].models = ["claude-new-9", "claude-opus-5-5"]
+            .iter()
+            .map(|name| models::ModelEntry {
+                id: format!("anthropic/{name}"),
+                label: Some(format!("Label of {name}")),
+            })
+            .collect();
+        live[1].source = models::Source::LiveFailed("timeout".into());
+        live[1].missing = None;
+        app.set_catalog(live);
+        let s = screen(&app, 80, 40);
+        assert!(s.contains("anthropic · live"), "{s}");
+        assert!(s.contains("Label of claude-new-9"), "{s}");
+        assert!(s.contains("openai · built-in (timeout)"), "{s}");
+        // The cursor is still on the model it was on.
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            KeyOutcome::SwitchModel("anthropic/claude-opus-5-5".into())
+        );
+        // The next open starts from the live answer.
+        app.open_picker();
+        assert!(screen(&app, 80, 40).contains("anthropic · live"));
     }
 
     #[test]

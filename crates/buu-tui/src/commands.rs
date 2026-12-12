@@ -15,6 +15,8 @@ pub enum Action {
     Fork,
     Compact,
     SwitchModel(String),
+    /// Open the list of models.
+    Models,
     Resume(String),
     ListSessions,
     Help,
@@ -28,7 +30,8 @@ pub enum Action {
 
 /// Help text for `/help`.
 pub const HELP: &str = "\
-/model <provider/name>  switch model (keeps the session)
+/models                 list the models and select one (keeps the session)
+/model <provider/name>  switch to a model by its name
 /new                    start a new session
 /fork                   branch this session and continue on the copy
 /resume <id>            switch to a saved session
@@ -60,7 +63,8 @@ pub fn parse(line: &str, prompts: Option<&Path>) -> Action {
         "theme" if args.is_empty() => Action::Theme(None),
         "theme" => Action::Theme(Some(args.to_owned())),
         "compact" => Action::Compact,
-        "model" if args.is_empty() => Action::Message("usage: /model <provider/name>".into()),
+        "models" => Action::Models,
+        "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
         "resume" if args.is_empty() => Action::Message("usage: /resume <id>".into()),
         "resume" => Action::Resume(args.to_owned()),
@@ -114,7 +118,8 @@ mod tests {
             parse("/resume abcd1234", None),
             Action::Resume("abcd1234".into())
         );
-        assert!(matches!(parse("/model", None), Action::Message(_)));
+        assert_eq!(parse("/model", None), Action::Models);
+        assert_eq!(parse("/models", None), Action::Models);
         assert!(matches!(parse("/nope", None), Action::Message(m) if m.contains("unknown")));
     }
 

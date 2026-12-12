@@ -132,7 +132,14 @@ It needs a terminal at least 90 columns wide, and `/sidebar` hides or shows it.
 `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` or `tokyo-night`.
 `default` uses the 16 colours of the terminal. The others need 24-bit colour.
 
-`/model <provider/name>`, `/new`, `/fork`, `/resume <id>`, `/sessions`, `/help`, `/quit`.
+`/models` lists the models of each provider: `anthropic`, `openai`, `bedrock` and
+`bedrock-mantle`. Move with the arrow keys, type to filter, and press Enter to switch
+the session to the selected model. buu asks Anthropic and OpenAI for their current
+models and shows a built-in list until they answer. A provider without credentials is
+dim, and its header names the variable to set. `/model <provider/name>` switches to a
+model by its name.
+
+`/new`, `/fork`, `/resume <id>`, `/sessions`, `/help`, `/quit`.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or
 `--list-sessions --tree`) shows forks nested under their parents.
