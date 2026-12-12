@@ -6,21 +6,9 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
-use crate::driver::{ApprovalRequest, UiEvent};
-use crate::service::{Command, Service};
-
-/// Exit codes. Stable: scripts may rely on them.
-pub mod exit {
-    pub const OK: i32 = 0;
-    /// The agent run failed.
-    pub const AGENT_ERROR: i32 = 1;
-    /// Bad command line.
-    pub const USAGE: i32 = 2;
-    /// Config or start-up failure.
-    pub const SETUP: i32 = 3;
-    /// Cancelled by the user.
-    pub const CANCELLED: i32 = 130;
-}
+use buu_agent::driver::{ApprovalRequest, UiEvent};
+use buu_agent::exit;
+use buu_agent::service::{Command, Service};
 
 /// Runs one prompt, then shuts the agent down. `json` selects one-event-per-line
 /// output on `out`; otherwise assistant text goes to `out` and tool markers and

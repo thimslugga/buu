@@ -90,7 +90,7 @@ indent_size = 4
 trim_trailing_whitespace = true
 max_line_length = 100
 
-[tests/**/*.rs]
+[crates/**/tests/**/*.rs]
 charset = utf-8
 indent_size = unset
 indent_style = unset

@@ -131,7 +131,7 @@ find_checkout() {
   *) ;;
   esac
   for dir in "${candidate}" "$(pwd)"; do
-    if [ -n "${dir}" ] && [ -f "${dir}/Cargo.toml" ] && grep -q '^name = "buu"$' "${dir}/Cargo.toml"; then
+    if [ -n "${dir}" ] && [ -f "${dir}/Cargo.toml" ] && grep -q '^name = "buu-cli"$' "${dir}/crates/buu-cli/Cargo.toml" 2>/dev/null; then
       CHECKOUT="${dir}"
       return
     fi
@@ -259,7 +259,7 @@ build_from_source() {
   fi
 
   info "Building ${BINARY} from ${CHECKOUT} (this takes a few minutes the first time)..."
-  cargo install --path "${CHECKOUT}" --locked --root "${WORKDIR}/root" \
+  cargo install --path "${CHECKOUT}/crates/buu-cli" --locked --root "${WORKDIR}/root" \
     --target-dir "${CARGO_TARGET_DIR:-${CHECKOUT}/target}" >"${WORKDIR}/cargo.log" 2>&1 ||
     {
       tail -n 20 "${WORKDIR}/cargo.log" >&2

@@ -16,8 +16,8 @@ and `strands-harness` are pinned to the current developer preview release `=0.1.
 From a checkout, with Rust 1.96 or newer:
 
 ```bash
-cargo install --path . # let cargo choose the place (~/.cargo/bin)
-scripts/install.sh     # or builds with cargo and installs to /usr/local/bin or ~/.local/bin
+cargo install --path crates/buu-cli # let cargo choose the place (~/.cargo/bin)
+scripts/install.sh                  # or builds with cargo and installs to /usr/local/bin or ~/.local/bin
 ```
 
 `scripts/install.sh --help` lists the options. `--dir` picks the install directory.

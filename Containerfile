@@ -31,7 +31,7 @@ RUN dnf install --assumeyes --setopt=install_weak_deps=False gcc gcc-c++ make cm
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
-COPY src ./src
+COPY crates ./crates
 
 # Compile in one step. The cache mounts keep the downloaded crates and the build
 # output between builds, so a source change recompiles only what it touches. The

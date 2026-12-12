@@ -1,13 +1,17 @@
 //! The ACP front end, driven as an editor would over stdio, with a scripted model.
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use buu::acp::{Started, serve_acp};
-use buu::modes::exit;
-use buu::service;
-use buu::{AgentDriver, Approval, ApprovalRequest, DriverOptions};
+use buu_acp::{Started, serve_acp};
+use buu_agent::exit;
+use buu_agent::service;
+use buu_agent::{AgentDriver, Approval, ApprovalRequest, DriverOptions};
 use serde_json::{Value, json};
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};

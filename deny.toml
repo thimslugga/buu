@@ -21,6 +21,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# The crates of this workspace depend on each other by path, with no version.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

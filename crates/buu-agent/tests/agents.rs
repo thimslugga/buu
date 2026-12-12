@@ -1,9 +1,13 @@
 //! Helper agents (`subagent`), Monty programs (`programmatic_tool_caller`) and
 //! Cedar policies, with scripted models: no network, no credentials.
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::sync::{Arc, Mutex};
 
-use buu::{AgentDriver, Approval, ApprovalRequest, DriverOptions, UiEvent};
+use buu_agent::{AgentDriver, Approval, ApprovalRequest, DriverOptions, UiEvent};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{
@@ -141,9 +145,9 @@ async fn a_helper_agents_calls_show_under_the_subagent_call() {
     let mut o = opts(model);
     o.subagent = true;
     // Path protection is a plugin of the main agent. The helper inherits it.
-    o.extensions = buu::protect::from_config(&[".env".to_owned()])
+    o.extensions = buu_agent::protect::from_config(&[".env".to_owned()])
         .into_iter()
-        .map(|p| Arc::new(p) as Arc<dyn buu::Extension>)
+        .map(|p| Arc::new(p) as Arc<dyn buu_agent::Extension>)
         .collect();
     let mut driver = AgentDriver::new(o).await.unwrap();
     let events = collect(&mut driver, "delegate the count").await;
@@ -497,7 +501,7 @@ async fn the_example_policies_allow_and_deny_what_they_say() {
         o.todos = true;
         o.policy = Some(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("contrib/policies")
+                .join("../../contrib/policies")
                 .join(file),
         );
         let mut driver = AgentDriver::new(o).await.unwrap();

@@ -1,0 +1,50 @@
+[package]
+name = "buu-cli"
+description = """
+A small terminal coding agent built on the Rust-based strands agents harness
+"""
+version.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
+homepage.workspace = true
+readme.workspace = true
+license.workspace = true
+exclude.workspace = true
+publish.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# The library keeps the name `buu`, and so does the binary.
+[lib]
+name = "buu"
+
+[[bin]]
+name = "buu"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+buu-acp = { workspace = true }
+buu-agent = { workspace = true }
+buu-config = { workspace = true }
+buu-tui = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+ratatui-textarea = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+# The scripted test model. Front-end code must not name Strands types.
+strands = { workspace = true }
+insta = { workspace = true }
+proptest = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }

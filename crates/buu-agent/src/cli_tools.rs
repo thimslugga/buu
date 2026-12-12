@@ -200,7 +200,7 @@ impl Extension for CliToolsExtension {
 
 /// The default tools directory, `~/.config/buu/tools`.
 pub fn default_dir() -> Option<PathBuf> {
-    crate::config::config_dir().map(|d| d.join("tools"))
+    buu_config::config::config_dir().map(|d| d.join("tools"))
 }
 
 /// Builds the extension from a directory, or `None` when it holds no tools.

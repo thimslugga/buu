@@ -6,6 +6,7 @@
 //! The submodules do the drawing: `transcript` (messages, tool calls, diffs),
 //! `markdown`, `highlight`, `sidebar`, `theme` and `text` (wrapping).
 
+pub mod commands;
 pub mod highlight;
 pub mod markdown;
 pub mod num;
@@ -29,10 +30,10 @@ use ratatui::widgets::{Block as UiBlock, Clear, Paragraph};
 use tokio::sync::mpsc;
 use unicode_width::UnicodeWidthChar;
 
-use crate::commands::{self, Action};
-use crate::driver::{ApprovalRequest, Todo, UiEvent};
-use crate::service::{Command, Service};
-use crate::sessions;
+use crate::commands::Action;
+use buu_agent::driver::{ApprovalRequest, Todo, UiEvent};
+use buu_agent::service::{Command, Service};
+use buu_config::sessions;
 
 pub use text::wrap;
 pub use theme::Theme;
@@ -1065,7 +1066,7 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::driver::TodoStatus;
+    use buu_agent::driver::TodoStatus;
     use crossterm::event::KeyEventState;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;

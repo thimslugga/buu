@@ -2,10 +2,11 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
 use buu::cli::{Cli, Mode};
-use buu::config::{self, Config};
-use buu::driver::new_session_id;
-use buu::modes::{self, exit};
-use buu::{AgentDriver, Approval, DriverOptions, service, sessions, tui};
+use buu::modes;
+use buu_agent::driver::new_session_id;
+use buu_agent::{AgentDriver, Approval, DriverOptions, exit, service};
+use buu_config::config::{self, Config};
+use buu_config::sessions;
 use clap::Parser;
 use tokio::sync::mpsc;
 
@@ -93,7 +94,7 @@ async fn run(cli: Cli) -> i32 {
         // Handled before the driver is built.
         Mode::Acp => exit::USAGE,
         Mode::Interactive => {
-            let opts = tui::Options {
+            let opts = buu_tui::Options {
                 model: model.unwrap_or_else(|| "bedrock (default)".into()),
                 session: session_id,
                 initial_prompt: (!prompt.trim().is_empty()).then_some(prompt),
@@ -105,7 +106,7 @@ async fn run(cli: Cli) -> i32 {
                 skills: skill_names,
                 notices,
             };
-            match tui::run(svc, appr_rx, opts).await {
+            match buu_tui::run(svc, appr_rx, opts).await {
                 Ok(()) => exit::OK,
                 Err(e) => {
                     report(format_args!("terminal error: {e}"));
@@ -144,10 +145,9 @@ fn driver_options(
         session_id: Some(session_id),
         mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
         skill_dirs,
-        parent_instructions: buu::instructions::render(&buu::instructions::load_with_user(
-            &cwd,
-            config::user_instructions().as_deref(),
-        )),
+        parent_instructions: buu_config::instructions::render(
+            &buu_config::instructions::load_with_user(&cwd, config::user_instructions().as_deref()),
+        ),
         instructions: cfg.instructions.clone(),
         approval,
         policy: policy_path(cli, cfg),
@@ -201,7 +201,7 @@ async fn serve_acp(mut cli: Cli, cfg: Config) -> i32 {
                 } else {
                     Vec::new()
                 };
-                Ok(buu::acp::Started {
+                Ok(buu_acp::Started {
                     id,
                     service: service::spawn(driver),
                     history,
@@ -209,7 +209,7 @@ async fn serve_acp(mut cli: Cli, cfg: Config) -> i32 {
             }
         };
     let stdin = tokio::io::BufReader::new(tokio::io::stdin());
-    buu::acp::serve_acp(stdin, tokio::io::stdout(), new_session).await
+    buu_acp::serve_acp(stdin, tokio::io::stdout(), new_session).await
 }
 
 /// Checks that `id` names a session saved in the working directory.
@@ -286,37 +286,41 @@ fn pick_session(cli: &Cli, root: &std::path::Path) -> Result<String, i32> {
 
 /// The compiled-in extensions that the options turn on: path protection,
 /// command-line tools and the shell sandbox.
-fn extensions(cli: &Cli, cfg: &Config) -> Result<Vec<std::sync::Arc<dyn buu::Extension>>, i32> {
+fn extensions(
+    cli: &Cli,
+    cfg: &Config,
+) -> Result<Vec<std::sync::Arc<dyn buu_agent::Extension>>, i32> {
     // With the sandbox on, one extension does both protect and wrapping: separate
     // hooks do not run in a dependable order.
-    let mut extensions: Vec<std::sync::Arc<dyn buu::Extension>> = Vec::new();
+    let mut extensions: Vec<std::sync::Arc<dyn buu_agent::Extension>> = Vec::new();
     let sandbox_on = cli.sandbox || cfg.sandbox;
-    if !sandbox_on && let Some(p) = buu::protect::from_config(&cfg.protect) {
+    if !sandbox_on && let Some(p) = buu_agent::protect::from_config(&cfg.protect) {
         extensions.push(std::sync::Arc::new(p));
     }
-    let mut tool_dirs: Vec<PathBuf> = buu::cli_tools::default_dir().into_iter().collect();
+    let mut tool_dirs: Vec<PathBuf> = buu_agent::cli_tools::default_dir().into_iter().collect();
     tool_dirs.extend(cli.tools.clone());
     for dir in &tool_dirs {
-        let (ext, warnings) = buu::cli_tools::extension_from(dir);
+        let (ext, warnings) = buu_agent::cli_tools::extension_from(dir);
         for w in warnings {
             report(format_args!("warning: {w}"));
         }
         extensions.extend(ext);
     }
     if sandbox_on {
-        let Some(bwrap) = buu::sandbox::find_bwrap() else {
+        let Some(bwrap) = buu_agent::sandbox::find_bwrap() else {
             report("sandbox requested but bwrap is not installed; refusing to run unsandboxed");
             return Err(exit::SETUP);
         };
         let cwd = std::env::current_dir().unwrap_or_default();
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        let protect = buu::protect::Protect::new(cfg.protect.clone(), cwd.clone(), home.clone());
-        let rw = buu::sandbox::expand_rw(&cfg.sandbox_rw, home.as_deref());
-        let sb = buu::sandbox::ShellSandbox::new(bwrap, cwd, rw, &protect, &cfg.protect)
+        let protect =
+            buu_agent::protect::Protect::new(cfg.protect.clone(), cwd.clone(), home.clone());
+        let rw = buu_agent::sandbox::expand_rw(&cfg.sandbox_rw, home.as_deref());
+        let sb = buu_agent::sandbox::ShellSandbox::new(bwrap, cwd, rw, &protect, &cfg.protect)
             .offline(cfg.sandbox_offline);
         // The sandbox extension also enforces `protect`, in the right order.
         let guard = (!cfg.protect.is_empty()).then_some(protect);
-        extensions.push(std::sync::Arc::new(buu::sandbox::SandboxExtension(
+        extensions.push(std::sync::Arc::new(buu_agent::sandbox::SandboxExtension(
             sb, guard,
         )));
     }
@@ -384,14 +388,14 @@ fn cancel_on_ctrl_c(cancel: std::sync::Arc<tokio::sync::Notify>) {
 }
 
 /// The theme that the config names. An unknown name gives a warning and the default.
-fn theme_from(cfg: &Config) -> tui::Theme {
+fn theme_from(cfg: &Config) -> buu_tui::Theme {
     match cfg.theme.as_deref() {
-        None => tui::Theme::default(),
-        Some(name) => tui::Theme::by_name(name).unwrap_or_else(|| {
+        None => buu_tui::Theme::default(),
+        Some(name) => buu_tui::Theme::by_name(name).unwrap_or_else(|| {
             report(format_args!(
                 "warning: unknown theme {name:?} in the config"
             ));
-            tui::Theme::default()
+            buu_tui::Theme::default()
         }),
     }
 }

@@ -57,8 +57,14 @@ Run `just` to list every recipe. The ones you use most:
 ## Project layout
 
 ```text
-src/            the crate (a library plus the `buu` binary in main.rs)
-tests/          integration tests, and fixtures for them
+Cargo.toml      the workspace: package fields, lints and dependency versions
+crates/         the code. A crate has src/, and tests/ for its integration tests
+  core/buu-config/  config file, agent profiles, instruction files, session directories
+  buu-agent/        the agent on the Strands harness, its service and the extensions
+  buu-tui/          the interactive terminal UI
+  extend/buu-acp/   the Agent Client Protocol front end, for editors
+  buu-cli/          the command line, the print, JSON and RPC front ends, and the
+                    `buu` binary (main.rs)
 scripts/        acceptance.sh (live check), install.sh (installer) and vale-hook.sh
                 (prek hooks)
 Containerfile   the container image, with .dockerignore as its build context
@@ -67,24 +73,32 @@ docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
 .github/        Workflows, Dependabot config, CODEOWNERS, and the Vale styles directory
 ```
 
-| Module in `src/` | Role                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| `main.rs`        | Program entry. Builds the driver, then starts the chosen front end                   |
-| `cli.rs`         | Command-line options and mode selection                                              |
-| `config.rs`      | `config.toml`, agent profiles and the XDG paths                                      |
-| `driver.rs`      | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
-| `service.rs`     | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
-| `modes.rs`       | Print, JSON and RPC front ends, and the exit codes                                   |
-| `acp.rs`         | ACP front end for editors: JSON-RPC over stdin and stdout                            |
-| `tui.rs`         | The interactive terminal UI: state, keys, layout and the event loop                  |
-| `tui/`           | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
-| `commands.rs`    | Slash commands and prompt templates                                                  |
-| `instructions.rs`| `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`     |
-| `sessions.rs`    | Listing saved sessions and their forks                                               |
-| `protect.rs`     | The path-protection plugin                                                           |
-| `sandbox.rs`     | Wraps `shell` commands in bubblewrap                                                 |
-| `cli_tools.rs`   | Command-line tool definitions and execution                                          |
-| `extension.rs`   | The `Extension` trait for compiled-in tools and plugins                              |
+The dependencies go one way: `buu-config`, then `buu-agent`, then `buu-tui` and
+`buu-acp`, then `buu-cli`. Only `buu-agent` has `strands` and `strands-harness` in its
+dependencies, and the compiler then rejects a Strands type in a front end. `buu-cli`
+and `buu-acp` have `strands` as a dev-dependency, because their tests use the scripted
+model. `crates/core/` is for crates with no Strands types, and `crates/extend/` is for
+optional front ends.
+
+| Crate        | Module            | Role                                                                                 |
+| ------------ | ----------------- | ------------------------------------------------------------------------------------ |
+| `buu-cli`    | `main.rs`         | Program entry. Builds the driver, then starts the chosen front end                   |
+| `buu-cli`    | `cli.rs`          | Command-line options and mode selection                                              |
+| `buu-cli`    | `modes.rs`        | Print, JSON and RPC front ends                                                       |
+| `buu-acp`    | `lib.rs`          | ACP front end for editors: JSON-RPC over stdin and stdout                            |
+| `buu-tui`    | `lib.rs`          | The interactive terminal UI: state, keys, layout and the event loop                  |
+| `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
+| `buu-tui`    | `commands.rs`     | Slash commands and prompt templates                                                  |
+| `buu-agent`  | `driver.rs`       | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
+| `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                            |
+| `buu-agent`  | `service.rs`      | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
+| `buu-agent`  | `extension.rs`    | The `Extension` trait for compiled-in tools and plugins                              |
+| `buu-agent`  | `protect.rs`      | The path-protection plugin                                                           |
+| `buu-agent`  | `sandbox.rs`      | Wraps `shell` commands in bubblewrap                                                 |
+| `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                          |
+| `buu-config` | `config.rs`       | `config.toml`, agent profiles and the XDG paths                                      |
+| `buu-config` | `instructions.rs` | `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`     |
+| `buu-config` | `sessions.rs`     | Listing saved sessions and their forks                                               |
 
 ## Proposals and decisions
 
@@ -121,7 +135,9 @@ between approved RFCs and ADRs.
 
 ## Testing
 
-`just test` runs unit tests and the integration tests in `tests/`. They drive the
+`just test` runs unit tests and the integration tests in the `tests/` directory of each
+crate. `tests/driver.rs` is in `buu-cli`, `tests/acp.rs` is in `buu-acp`, and the other
+files are in `buu-agent`. They drive the
 agent with `strands::testing::MockModel`, which plays back scripted turns. The tests
 run offline and work without an API key.
 
@@ -148,7 +164,7 @@ asks buu to fix it, then resumes the session. It needs `ANTHROPIC_API_KEY` (or A
 credentials with `BUU_MODEL=bedrock/...`) and costs real API calls.
 
 Test binaries embed the checkout's path (`CARGO_MANIFEST_DIR`). After you move the
-repository, run `touch tests/*.rs`. Otherwise the fixture tests fail.
+repository, run `touch crates/*/tests/*.rs`. Otherwise the fixture tests fail.
 
 ## Git hooks
 
@@ -264,7 +280,7 @@ builds it with podman. The build has two stages on Amazon Linux 2023. The first
 installs Rust with rustup, whose `RUST_VERSION` must be at least the `rust-version` in
 `Cargo.toml`, and compiles with cache mounts. The second copies the binary onto the
 same base image. The glibc versions then match. The image has three `RUN` steps.
-`.dockerignore` limits the build context to `Cargo.toml`, `Cargo.lock` and `src/`.
+`.dockerignore` limits the build context to `Cargo.toml`, `Cargo.lock` and `crates/`.
 
 Both stages pin the base image by tag and digest, and Dependabot updates the two
 together. Dependabot does not track `RUST_VERSION`. To bump a digest by hand, read the new

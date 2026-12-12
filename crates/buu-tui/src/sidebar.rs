@@ -11,7 +11,7 @@ use super::num::ratio;
 use super::text::{clip, width};
 use super::theme::Theme;
 use super::{App, Stats};
-use crate::driver::{Todo, TodoStatus};
+use buu_agent::driver::{Todo, TodoStatus};
 
 /// Columns the sidebar takes of a terminal `total` columns wide. 0 hides it.
 pub fn width_for(total: u16) -> u16 {

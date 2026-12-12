@@ -8,14 +8,10 @@ ls:
   .md: SCREAMING_SNAKE_CASE | lowercase
   .toml: lowercase | PascalCase | regex:\.?[a-z][a-z0-9.-]*
   .yml: kebab-case | SCREAMING_SNAKE_CASE | regex:\.?[a-z][a-z0-9.-]*
-  src:
-    .rs: snake_case
-  tests:
-    .rs: snake_case
-    fixtures:
-      .py: snake_case
-      .dir: kebab-case
-      .md: SCREAMING_SNAKE_CASE
+  crates/*/tests/fixtures:
+    .py: snake_case
+    .dir: kebab-case
+    .md: SCREAMING_SNAKE_CASE
 
 ignore:
   - .git

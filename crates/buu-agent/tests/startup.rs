@@ -1,10 +1,14 @@
 //! Startup cost of building an agent with a scripted model. Run with:
 //! `cargo test --release --test startup -- --ignored --nocapture`
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::sync::Arc;
 use std::time::Instant;
 
-use buu::{AgentDriver, Approval, DriverOptions};
+use buu_agent::{AgentDriver, Approval, DriverOptions};
 use strands::ModelSource;
 use strands::testing::{MockModel, MockTurn};
 use tokio::sync::mpsc;

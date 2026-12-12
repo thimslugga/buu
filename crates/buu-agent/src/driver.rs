@@ -888,13 +888,14 @@ impl AgentDriver {
             .opts
             .session_dir
             .clone()
-            .unwrap_or_else(crate::sessions::default_dir);
+            .unwrap_or_else(buu_config::sessions::default_dir);
         let from = root.join(&self.session_id);
         let new_id = new_session_id();
         if from.is_dir() {
             let to = root.join(&new_id);
             copy_dir(&from, &to).map_err(strands::Error::other)?;
-            crate::sessions::write_parent(&to, &self.session_id).map_err(strands::Error::other)?;
+            buu_config::sessions::write_parent(&to, &self.session_id)
+                .map_err(strands::Error::other)?;
         }
         self.resume(new_id.clone()).await?;
         Ok(new_id)

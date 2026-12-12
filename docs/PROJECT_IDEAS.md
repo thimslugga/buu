@@ -25,7 +25,7 @@ them.
 
 RPC already identifies tool calls and approval requests. A client that queues
 two prompts has to infer which one started. Cancellation can drop a queued
-prompt before it runs. [RPC protocol](../src/modes.rs) and [queue](../src/service.rs).
+prompt before it runs. [RPC protocol](../crates/buu-cli/src/modes.rs) and [queue](../crates/buu-agent/src/service.rs).
 
 **Medium effort, when a client needs it.** Accept an optional `request_id` and
 echo it when reporting whether a prompt started or entered the queue. Use the
@@ -41,12 +41,12 @@ Add an agent front end that speaks the Agent Client Protocol (ACP) over
 JSON-RPC and reuses buu's driver. Preserve the existing
 `--rpc` format for scripts. [Protocol overview](https://agentclientprotocol.com/protocol/overview)
 
-The first milestone is built in [`src/acp.rs`](../src/acp.rs). `initialize` answers
+The first milestone is built in [`crates/extend/buu-acp`](../crates/extend/buu-acp/src/lib.rs). `initialize` answers
 with protocol version 1, and `session/new` creates a session in the client's working
 directory. `session/load` restores a saved session and replays its conversation.
 `session/prompt` streams text and tool updates. Approval requests go through
 `session/request_permission`, and `session/cancel` ends the turn with the
-cancelled stop reason. [`tests/acp.rs`](../tests/acp.rs) checks each of these
+cancelled stop reason. [`tests/acp.rs`](../crates/extend/buu-acp/tests/acp.rs) checks each of these
 with a scripted model. No editor has driven it yet.
 [Prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn)
 

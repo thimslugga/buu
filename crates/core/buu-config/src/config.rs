@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn the_example_profiles_load() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("contrib/agents");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contrib/agents");
         let names = agent_names(&dir);
         assert_eq!(
             names,

@@ -58,7 +58,9 @@ The `commit-msg` hook rejects a message that breaks these rules.
 - Put sandbox test projects under `target/`, not `/tmp`. Bubblewrap gives `/tmp` a
   private tmpfs, which makes the parent directory writable and hides the escape
   that the test looks for.
-- After you move the checkout, run `touch tests/*.rs`. Test binaries embed the
+- Start each integration test file with `#![cfg(test)]`. In a workspace, Clippy applies
+  the `unwrap`, `expect` and `panic!` denials to its helper functions without it.
+- After you move the checkout, run `touch crates/*/tests/*.rs`. Test binaries embed the
   old path.
 
 ## Rust
@@ -67,13 +69,16 @@ The `commit-msg` hook rejects a message that breaks these rules.
   group, and CI runs it with warnings as errors.
 - Clippy denies `unwrap`, `expect`, `panic!`, `dbg!`, `todo!`, `unimplemented!`,
   `println!` and `eprintln!` outside tests. Return errors with `?`. The CLI prints
-  only through `print_line` and `report` in `src/main.rs`.
+  only through `print_line` and `report` in `crates/buu-cli/src/main.rs`.
 - Clippy denies `#[allow]`. Fix the code. Where a lint is wrong for one item, add
   `#[expect(clippy::NAME, reason = "...")]` to that item.
-- In the TUI, convert numbers with `tui::num::ratio` and `tui::num::cells`, not `as`.
-- Front ends (`tui.rs`, `modes.rs`, `acp.rs`, `service.rs`) use `UiEvent`, not Strands types.
-  Strands types live in `driver.rs` and in the extension modules (`extension.rs`,
-  `protect.rs`, `sandbox.rs`, `cli_tools.rs`).
+- In the TUI, convert numbers with `buu_tui::num::ratio` and `buu_tui::num::cells`, not `as`.
+- Front ends (`buu-tui`, `buu-acp`, and `modes.rs` in `buu-cli`) use `UiEvent`, not
+  Strands types. Strands types live in `buu-agent`. Do not add `strands` or
+  `strands-harness` to the dependencies of another crate. The tests of `buu-cli` and
+  `buu-acp` use `strands` as a dev-dependency for the scripted model.
+- Dependencies between the crates go one way: `buu-config`, then `buu-agent`, then
+  `buu-tui` and `buu-acp`, then `buu-cli`. A front end does not depend on another front end.
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
   `protect` check and the command wrapping in one hook for that reason.
 - The SDK starts plugins on the first run, so time a build together with a first run.
@@ -110,6 +115,7 @@ and lint rules for the whole repository. Change one only when the user requests 
 
 ## Where things are
 
+- `crates/`: the code. `DEVELOPMENT.md` lists each crate and its modules.
 - `docs/PLAN.md`: the plan and its status.
 - `docs/findings.md`: what was verified about the Strands crates.
 - `docs/adr/` and `docs/rfc/`: design decisions and proposals, with templates in

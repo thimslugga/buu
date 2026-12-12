@@ -96,7 +96,7 @@ build-docs:
 # Install buu into ~/.cargo/bin.
 [group('build')]
 install:
-    cargo install --path . --locked
+    cargo install --path crates/buu-cli --locked
 
 # Run buu. Example: just run -p "list the files" --yolo
 [group('build')]

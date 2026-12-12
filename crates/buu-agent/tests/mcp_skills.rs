@@ -1,8 +1,12 @@
 //! MCP and skills against real local fixtures (a stdio MCP server in Python).
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::sync::Arc;
 
-use buu::{AgentDriver, Approval, DriverOptions, UiEvent};
+use buu_agent::{AgentDriver, Approval, DriverOptions, UiEvent};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};

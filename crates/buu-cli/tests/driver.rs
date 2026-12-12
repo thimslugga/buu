@@ -1,10 +1,15 @@
 //! Scripted-model tests: no network, no credentials.
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::sync::Arc;
 
-use buu::modes::{exit, run_oneshot, serve_rpc};
-use buu::service::{self, Command};
-use buu::{AgentDriver, Approval, DriverOptions, Todo, TodoStatus, UiEvent};
+use buu::modes::{run_oneshot, serve_rpc};
+use buu_agent::exit;
+use buu_agent::service::{self, Command};
+use buu_agent::{AgentDriver, Approval, DriverOptions, Todo, TodoStatus, UiEvent};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};
@@ -170,7 +175,7 @@ async fn ask_policy_follows_the_users_answer() {
             ),
             MockTurn::text("ok"),
         ]));
-        let (atx, mut arx) = mpsc::unbounded_channel::<buu::ApprovalRequest>();
+        let (atx, mut arx) = mpsc::unbounded_channel::<buu_agent::ApprovalRequest>();
         let mut o = opts(&model);
         o.approval = Approval::Ask(atx);
         let mut driver = AgentDriver::new(o).await.unwrap();
@@ -523,7 +528,7 @@ async fn echo(
     Ok(format!("echo:{text}"))
 }
 
-impl buu::Extension for EchoExt {
+impl buu_agent::Extension for EchoExt {
     fn name(&self) -> &'static str {
         "echo"
     }
@@ -554,7 +559,7 @@ async fn extension_tools_are_callable() {
 
 #[tokio::test]
 async fn protected_paths_are_blocked_even_with_approvals_off() {
-    use buu::protect::{Protect, ProtectExtension};
+    use buu_agent::protect::{Protect, ProtectExtension};
     let dir = tempfile::tempdir().unwrap();
     let secret = dir.path().join(".env");
     let ok = dir.path().join("fine.txt");
@@ -613,7 +618,7 @@ async fn fork_branches_a_session_without_touching_the_original() {
     assert_ne!(new_id, "aaaa0001");
     assert_eq!(driver.session_id(), new_id);
     assert!(root.path().join(&new_id).is_dir());
-    let listed = buu::sessions::list(root.path());
+    let listed = buu_config::sessions::list(root.path());
     let branch = listed.iter().find(|s| s.id == new_id).unwrap();
     assert_eq!(branch.parent.as_deref(), Some("aaaa0001"));
 

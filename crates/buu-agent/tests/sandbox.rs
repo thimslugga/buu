@@ -1,12 +1,16 @@
 //! Runs real bubblewrap through the agent. Skipped when bwrap is missing or
 //! cannot create a sandbox in this environment.
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::path::Path;
 use std::sync::Arc;
 
-use buu::protect::Protect;
-use buu::sandbox::{SandboxExtension, ShellSandbox, find_bwrap};
-use buu::{AgentDriver, Approval, DriverOptions, UiEvent};
+use buu_agent::protect::Protect;
+use buu_agent::sandbox::{SandboxExtension, ShellSandbox, find_bwrap};
+use buu_agent::{AgentDriver, Approval, DriverOptions, UiEvent};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};
@@ -70,7 +74,7 @@ async fn shell_is_confined_to_the_project_and_hides_protected_paths() {
     };
     // Under target/, not /tmp: the sandbox gives /tmp a private tmpfs, which
     // would make the parent directory writable inside it.
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let proj = tempfile::tempdir_in(base).unwrap();
     let outside = tempfile::tempdir().unwrap();
     let proj_p: &Path = proj.path();
@@ -152,7 +156,7 @@ async fn offline_sandbox_has_no_network_interfaces() {
         eprintln!("bwrap unavailable; skipping");
         return;
     };
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let proj = tempfile::tempdir_in(base).unwrap();
     let protect = Protect::new(vec![], proj.path().to_path_buf(), None);
     // Interfaces listed by the kernel: every line after the 2 header lines.

@@ -1,9 +1,13 @@
 //! Command-line tools run as real programs.
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
-use buu::{AgentDriver, Approval, DriverOptions, UiEvent, cli_tools};
+use buu_agent::{AgentDriver, Approval, DriverOptions, UiEvent, cli_tools};
 use serde_json::json;
 use strands::testing::{MockModel, MockTurn};
 use strands::{ContentBlock, ModelSource, ToolUseBlock};

@@ -16,9 +16,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::driver::{ApprovalRequest, HistoryItem, Todo, TodoStatus, UiEvent};
-use crate::modes::exit;
-use crate::service::{Command, Service};
+use buu_agent::driver::{ApprovalRequest, HistoryItem, Todo, TodoStatus, UiEvent};
+use buu_agent::exit;
+use buu_agent::service::{Command, Service};
 
 /// The ACP version this front end speaks.
 const PROTOCOL_VERSION: u64 = 1;

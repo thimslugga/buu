@@ -23,7 +23,7 @@ already approved in the [plan](../PLAN.md#decisions-to-make-early).
 
 Build the agent with `strands-harness`. Set buu's system prompt and select
 `read`, `write`, `edit`, and `shell` when constructing it.
-[Driver](../../src/driver.rs)
+[Driver](../../crates/buu-agent/src/driver.rs)
 
 ## Alternatives considered
 

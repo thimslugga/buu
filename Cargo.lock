@@ -950,30 +950,79 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
-name = "buu"
+name = "buu-acp"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "clap",
- "crossterm",
+ "buu-agent",
+ "serde_json",
+ "strands",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "buu-agent"
+version = "0.1.0"
+dependencies = [
+ "buu-config",
  "futures",
- "insta",
- "proptest",
- "ratatui",
- "ratatui-textarea",
  "serde",
  "serde_json",
  "similar 3.2.1",
  "strands",
  "strands-harness",
- "syntect",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
+name = "buu-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "buu-acp",
+ "buu-agent",
+ "buu-config",
+ "buu-tui",
+ "clap",
+ "insta",
+ "proptest",
+ "ratatui-textarea",
+ "serde",
+ "serde_json",
+ "strands",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
- "toml",
- "unicode-width 0.2.3",
  "uuid",
+]
+
+[[package]]
+name = "buu-config"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "buu-tui"
+version = "0.1.0"
+dependencies = [
+ "buu-agent",
+ "buu-config",
+ "crossterm",
+ "futures",
+ "ratatui",
+ "serde_json",
+ "syntect",
+ "tempfile",
+ "tokio",
+ "unicode-width 0.2.3",
 ]
 
 [[package]]

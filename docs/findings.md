@@ -48,7 +48,7 @@ Checked with a scripted model and a plugin that logs every hook.
 - Background tasks are on for every tool by default: the model can choose to run `shell`
   in the background too. buu leaves that as it is.
 
-`ActivityPlugin` in `src/driver.rs` builds on these. It reports every call's end, and the
+`ActivityPlugin` in `crates/buu-agent/src/driver.rs` builds on these. It reports every call's end, and the
 start of each nested call, from hooks.
 
 ## Parent instructions

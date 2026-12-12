@@ -1,19 +1,13 @@
-//! buu: a pi-style coding agent on the Strands Rust harness.
+//! The buu agent: the driver on the Strands harness, the service that front ends
+//! talk to, and the extensions. This is the only crate that names Strands types.
 
-pub mod acp;
-pub mod cli;
 pub mod cli_tools;
-pub mod commands;
-pub mod config;
 pub mod driver;
+pub mod exit;
 pub mod extension;
-pub mod instructions;
-pub mod modes;
 pub mod protect;
 pub mod sandbox;
 pub mod service;
-pub mod sessions;
-pub mod tui;
 
 pub use driver::{
     AgentDriver, Approval, ApprovalRequest, DriverOptions, HistoryItem, Todo, TodoStatus, UiEvent,

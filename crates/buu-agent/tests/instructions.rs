@@ -3,11 +3,16 @@
 //! This file holds one test, because the test changes the working directory of
 //! its process: the harness reads the local `AGENTS.md` from there.
 
+// Clippy exempts helper functions from the `unwrap`, `expect` and `panic!` lints only
+// in code marked as test code. It no longer sees that from the path in a workspace.
+#![cfg(test)]
+
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use buu::{AgentDriver, Approval, DriverOptions, instructions};
+use buu_agent::{AgentDriver, Approval, DriverOptions};
+use buu_config::instructions;
 use strands::ModelSource;
 use strands::testing::{MockModel, MockTurn};
 use tokio::sync::mpsc;
@@ -15,7 +20,7 @@ use tokio::sync::mpsc;
 #[tokio::test]
 async fn root_rules_come_before_crate_rules_and_outside_rules_stay_out() {
     // Under target/, away from the AGENTS.md of this repository's own tree.
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let base = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let tmp = tempfile::tempdir_in(base).unwrap();
     let repo = tmp.path().join("repo");
     let app = repo.join("crates/app");

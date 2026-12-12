@@ -15,8 +15,7 @@
 # hand one over later (to a team, say) without touching the others.
 
 # Source and tests.
-/src/                      @thimslugga
-/tests/                    @thimslugga
+/crates/                   @thimslugga
 
 # Supply chain: dependencies, their policy, and their updates.
 /Cargo.toml                @thimslugga
