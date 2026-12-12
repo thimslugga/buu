@@ -54,3 +54,5 @@ TOML
 (?i)skopeo
 rustup
 zizmor
+thimslugga
+Exa
