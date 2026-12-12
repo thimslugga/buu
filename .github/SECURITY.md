@@ -24,5 +24,5 @@ buu runs commands and edits files for a model, so these are in scope:
 - A flaw in `scripts/install.sh` or in the release checksums.
 
 The `protect` check on `shell` is best-effort, and the sandbox leaves the network open
-unless `sandbox_offline` is on. [README.md](README.md) documents both. Those documented
+unless `sandbox_offline` is on. [README.md](../README.md) documents both. Those documented
 limits are not vulnerabilities on their own.

@@ -1,7 +1,7 @@
 # Agent instructions
 
 buu is a terminal coding agent in Rust, built on the Strands harness crates.
-`README.md` is for users and `DEVELOPMENT.md` is for contributors.
+`README.md` is for users and `docs/DEVELOPMENT.md` is for contributors.
 
 ## Project layout
 
@@ -115,9 +115,9 @@ and lint rules for the whole repository. Change one only when the user requests 
 
 ## Where things are
 
-- `crates/`: the code. `DEVELOPMENT.md` lists each crate and its modules.
+- `crates/`: the code. `docs/DEVELOPMENT.md` lists each crate and its modules.
 - `docs/PLAN.md`: the plan and its status.
 - `docs/findings.md`: what was verified about the Strands crates.
 - `docs/adr/` and `docs/rfc/`: design decisions and proposals, with templates in
-  `docs/templates/`. `DEVELOPMENT.md` describes the workflow. `docs/diagrams/` is empty so far.
-- `DEVELOPMENT.md` holds the module map and the tool table. It also describes the hooks.
+  `docs/templates/`. `docs/DEVELOPMENT.md` describes the workflow. `docs/diagrams/` is empty so far.
+- `docs/DEVELOPMENT.md` holds the module map and the tool table. It also describes the hooks.

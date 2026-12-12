@@ -2,7 +2,7 @@
 
 Start here to find out why buu works the way it does. To record a choice,
 copy the [ADR template](../templates/adr.md) and follow the
-[contributor workflow](../../DEVELOPMENT.md#proposals-and-decisions).
+[contributor workflow](../DEVELOPMENT.md#proposals-and-decisions).
 
 <!-- rumdl-disable MD060 -->
 <!-- BEGIN INDEX: edit by hand -->

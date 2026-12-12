@@ -404,7 +404,7 @@ sandboxed (`read`, `write` and `edit` use `protect`).
 
 ## Contributing
 
-[DEVELOPMENT.md](DEVELOPMENT.md) covers building, testing, the checks that run on
+[DEVELOPMENT.md](docs/DEVELOPMENT.md) covers building, testing, the checks that run on
 commit, and the commit message rules. Coding agents start with
 [AGENTS.md](AGENTS.md).
 

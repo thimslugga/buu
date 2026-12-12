@@ -1,7 +1,7 @@
 # Development
 
-How to build, test, and change buu. For how to use it, see the [README](README.md).
-Coding agents start with [AGENTS.md](AGENTS.md).
+How to build, test, and change buu. For how to use it, see the [README](../README.md).
+Coding agents start with [AGENTS.md](../AGENTS.md).
 
 ## Prerequisites
 
@@ -108,12 +108,12 @@ Record a settled choice that is costly to reverse in
 an architecture decision record (ADR). A bug fix that restores documented
 behavior can go straight to a pull request.
 
-1. Copy the [RFC template](docs/templates/rfc.md) into `docs/rfc/`, or the
-   [ADR template](docs/templates/adr.md) into `docs/adr/`. Each directory has
+1. Copy the [RFC template](templates/rfc.md) into `docs/rfc/`, or the
+   [ADR template](templates/adr.md) into `docs/adr/`. Each directory has
    its own sequence starting at `0001`. Use the next number in the filename
    (`NNNN-short-title.md`), the quoted `id` field, and the heading.
 2. For an RFC, list its author and reviewers. Add the draft to the open
-   [RFC index](docs/rfc/INDEX.md). When ready for feedback, set the status to
+   [RFC index](rfc/INDEX.md). When ready for feedback, set the status to
    `in-review` and discuss the proposal in its pull request. Refresh the
    `updated` date and index row when the status changes.
 3. When the maintainer accepts a proposal, record each lasting choice in an
@@ -122,7 +122,7 @@ behavior can go straight to a pull request.
    Closed with links to those ADRs. For `rejected` or `withdrawn`, put the
    reason in `outcome` and in the closed row. Fill in Decision when closing.
 4. For a choice already made, go directly to an ADR and cite where the team
-   agreed to it. Add a row to the [ADR index](docs/adr/INDEX.md) in number
+   agreed to it. Add a row to the [ADR index](adr/INDEX.md) in number
    order. Preserve the rationale once committed. To replace an accepted ADR,
    write a new one and link the two using `supersedes` and `superseded_by`.
    Mark the old record `superseded`, or `deprecated` if it has no replacement.

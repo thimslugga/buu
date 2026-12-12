@@ -43,6 +43,5 @@
 
 # Documentation and the changelog setup.
 /README.md                 @thimslugga
-/DEVELOPMENT.md            @thimslugga
 /docs/                     @thimslugga
 /cliff.toml                @thimslugga
