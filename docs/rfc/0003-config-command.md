@@ -3,7 +3,7 @@ id: "0003"
 title: "add a command to view and change the configuration"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -86,15 +86,14 @@ Non-goals:
 │   approval       ask                          default       │
 │   protect        .env, .git, ~/.ssh           config file   │
 │                                                             │
-│ ~/.config/buu/config.toml                                   │
-│ ↑↓ move · enter change · esc close                          │
+│ ↑↓ move · enter select · esc close                          │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 The overlay works this way:
 
 1. It lists the 18 keys of `Config` in groups. A row has the key, the value and the
-   source. The footer has the path of the configuration file.
+   source. The path of the configuration file shows in the notice after a save.
 2. The sources are `default`, `config file`, `profile`, and the option or variable
    that set the value, such as `--model` or `BUU_HARNESS_MODEL_EFFORT_LEVEL`.
 3. The view-only keys are dim, and the cursor skips them.
@@ -177,11 +176,12 @@ pub struct Setting {
     pub kind: Option<Kind>,
 }
 
-/// One row for each key of `Config`, in the order of the overlay.
+/// One row for each key of `Config`, in the order of the overlay. A flag is a key, its
+/// value and the option or variable that gave it.
 pub fn describe(
     file: Option<&toml::Table>,
     profile: Option<(&str, &toml::Table)>,
-    flags: &[(&'static str, String, String)],
+    flags: &[(&str, String, String)],
 ) -> Vec<Setting>;
 
 /// Checks `value` against the kind of `key` and gives it back in its saved form.
@@ -201,13 +201,15 @@ pub fn save(path: &Path, key: &str, value: &str) -> Result<(), String>;
 5. Write the text to a temporary file in the same directory, then rename it over the
    configuration file. A crash in the middle then leaves the old file whole.
 
-`Config` gets `#[derive(Serialize)]` for one test. That test compares the fields of
-`Config` with the key table, and it fails after a new field with no row.
+A test destructures `Config` with each field named. It fails to compile after a new
+field, so the key table always covers each field. `theme` has the kind `Text` in `buu-config`,
+because only `buu-tui` knows the theme names, and the UI checks the name.
 
 In `buu-agent`:
 
-- `Command` gets `Set { key: String, value: String }`. The service handles `model`,
-  `effort`, `subagent`, `monty` and `todos` through `AgentDriver::rebuild`.
+- `Command` gets `Set { key: String, value: String }`. The service calls the new
+  `AgentDriver::set`, which handles `model`, `effort`, `subagent`, `monty` and `todos`
+  through the private `rebuild`.
 - `UiEvent` gets `Setting { key, value }`. The service sends it after a rebuild that
   worked. After a failed rebuild it sends a notice with the error, and the old agent
   goes on.
@@ -217,18 +219,20 @@ In `buu-cli`:
 
 - `main.rs` already knows the options, the configuration file and the profile. It calls
   `settings::describe` and passes the rows to the UI in `buu_tui::Options`. It also
-  passes the path of the configuration file and a flag for `--ephemeral-session`.
+  passes the path of the configuration file and the `--ephemeral-session` flag. The file
+  and the profile are read again with `config::read_table`, which is now public.
 - The RPC, JSON and ACP front ends never send `Command::Set`. They ignore
   `UiEvent::Setting`.
 
 In `buu-tui`:
 
 - `commands.rs` gets `Action::Config { key, value }`, with both parts optional.
-- The list overlay of RFC-0001 moves to a shared `overlay.rs`. It takes header rows
-  and entry rows, and it has the cursor, the filter, the scroll and the drawing. It
-  does not know about models or configuration keys. RFC-0001 is updated to build it that way.
-- A new `settings.rs` in `buu-tui` turns the rows of `describe` into overlay rows and
-  handles Enter for each kind.
+- The list overlay of RFC-0001 is the shared `overlay.rs`. It does not know about models
+  or configuration keys.
+- A new `settings.rs` in `buu-tui` has `ConfigState` (the rows, the path, the open
+  lists), turns the rows of `describe` into overlay rows, and handles Enter for each
+  kind. A choice in a list becomes `KeyOutcome::Change`, which `/config KEY VALUE` also
+  uses through `App::change`.
 - For `theme` and `sidebar`, the UI applies the value and calls `settings::save`. For
   the other five keys it sends `Command::Set` and saves after `UiEvent::Setting`.
 - After a save, the UI updates its copy of the rows. The source of the key becomes
@@ -248,8 +252,8 @@ Build RFC-0001 first. The `model` row needs its picker, and both features share
 3. Write `crates/core/buu-config/src/settings.rs` with its unit tests.
 4. Add `Command::Set` and `UiEvent::Setting` in `buu-agent`, with a service test.
 5. Build the rows in `crates/buu-cli/src/main.rs` and pass them to the UI.
-6. Move the list code to `crates/buu-tui/src/overlay.rs`, then add the configuration
-   overlay and `Action::Config`. Add the help line in `commands.rs`.
+6. Add the configuration overlay and `Action::Config`. The list code is already in
+   `crates/buu-tui/src/overlay.rs`. Add the help line in `commands.rs`.
 7. Update the "Interactive keys and commands" and "Configuration" sections of
    `README.md`, and the module table in `docs/DEVELOPMENT.md`.
 8. Run `just check`.

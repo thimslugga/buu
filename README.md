@@ -138,6 +138,18 @@ models and shows a built-in list until they answer. A provider without credentia
 dim, and its header names the variable to set. `/model <provider/name>` switches to a
 model by its name.
 
+`/config` lists the configuration keys, each with its value and where the value comes
+from: the built-in default, the config file or the agent profile. A command-line option
+or an environment variable can set it too. Move with the arrow keys, type to filter, and press Enter to change a key. A
+toggle switches, `effort` and `theme` open a list of values, and `model` opens the model
+list. `/config <key>` shows one key and its allowed values, and `/config <key> <value>`
+changes it. The keys you can change are `model`, `effort`, `theme`, `sidebar`,
+`subagent`, `monty` and `todos`. The other keys are view only. A change applies to the
+session and is saved to the config file, with its comments kept. With `--ephemeral-session`,
+a change to `model`, `effort`, `subagent`, `monty` or `todos` is saved and applies at the
+next start. A key that a profile or an option also sets keeps that value at the next
+start, and the notice says so.
+
 `/new`, `/fork`, `/resume <id>`, `/sessions`, `/help`, `/quit`.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or

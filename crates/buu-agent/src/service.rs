@@ -24,6 +24,8 @@ pub enum Command {
     Fork,
     /// Summarize the conversation to free context.
     Compact,
+    /// Change a setting of the running agent. See `AgentDriver::set`.
+    Set { key: String, value: String },
     /// Flush and stop the task.
     Shutdown,
 }
@@ -101,6 +103,12 @@ pub fn spawn(mut driver: AgentDriver) -> Service {
                 Command::Resume(id) => match driver.resume(id.clone()).await {
                     Ok(()) => notice(format!("session: {id}")),
                     Err(e) => notice(format!("resume failed: {e}")),
+                },
+                Command::Set { key, value } => match driver.set(&key, &value).await {
+                    Ok(()) => {
+                        let _ = ev_tx.send(UiEvent::Setting { key, value });
+                    }
+                    Err(e) => notice(format!("{key}: change failed: {e}")),
                 },
                 Command::Shutdown => break,
             }

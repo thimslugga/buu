@@ -493,7 +493,9 @@ fn on_event(sid: &str, session: &mut Session, ev: UiEvent) -> Vec<Value> {
                 "entries": items.iter().map(plan_entry).collect::<Vec<_>>(),
             }))];
         }
-        UiEvent::Usage { .. } | UiEvent::Notice { .. } => return Vec::new(),
+        UiEvent::Usage { .. } | UiEvent::Notice { .. } | UiEvent::Setting { .. } => {
+            return Vec::new();
+        }
         UiEvent::Done { stop_reason } => Ok(if stop_reason == "MaxTokens" {
             "max_tokens"
         } else {

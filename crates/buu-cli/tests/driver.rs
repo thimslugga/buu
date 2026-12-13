@@ -898,3 +898,62 @@ async fn only_the_chosen_base_tools_are_offered() {
         "{err}"
     );
 }
+
+async fn drain(svc: &mut service::Service) -> Vec<UiEvent> {
+    let mut events = Vec::new();
+    while let Some(e) = svc.events.recv().await {
+        events.push(e);
+    }
+    events
+}
+
+#[tokio::test]
+async fn a_set_command_rebuilds_the_agent_and_reports_the_setting() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("ok")]));
+    let mut o = opts(&model);
+    o.todos = true;
+    let mut svc = service::spawn(AgentDriver::new(o).await.unwrap());
+    svc.commands
+        .send(Command::Set {
+            key: "todos".into(),
+            value: "false".into(),
+        })
+        .unwrap();
+    svc.commands.send(Command::Prompt("go".into())).unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(events.contains(&UiEvent::Setting {
+        key: "todos".into(),
+        value: "false".into()
+    }));
+    assert!(!format!("{:?}", model.requests()).contains("todo_write"));
+}
+
+#[tokio::test]
+async fn a_set_command_that_fails_keeps_the_old_agent() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("still here")]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    for (key, value) in [("model", "nope/x"), ("protect", ".env"), ("effort", "fast")] {
+        svc.commands
+            .send(Command::Set {
+                key: key.into(),
+                value: value.into(),
+            })
+            .unwrap();
+    }
+    svc.commands.send(Command::Prompt("go".into())).unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(
+        events.iter().all(|e| !matches!(e, UiEvent::Setting { .. })),
+        "{events:?}"
+    );
+    let failures = events
+        .iter()
+        .filter(|e| matches!(e, UiEvent::Notice { message } if message.contains("change failed")))
+        .count();
+    assert_eq!(failures, 3, "{events:?}");
+    assert!(events.contains(&UiEvent::Text {
+        text: "still here".into()
+    }));
+}

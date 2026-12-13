@@ -4,3 +4,4 @@
 pub mod config;
 pub mod instructions;
 pub mod sessions;
+pub mod settings;

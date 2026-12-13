@@ -185,12 +185,14 @@ events. Each object has a `type` field.
 | `tool_end`   | `id`, `name`, `ok`, `output`, `diff` for a `write` or `edit` that worked, and `parent` for a nested call | No         |
 | `usage`      | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                          | No         |
 | `todos`      | `items`: a list of `content`, `active_form` and `status`                                                 | No         |
+| `setting`    | `key`, `value`                                                                                           | No         |
 | `notice`     | `message`                                                                                                | No         |
 | `done`       | `stop_reason`                                                                                            | Yes        |
 | `cancelled`  | none                                                                                                     | Yes        |
 | `error`      | `message`                                                                                                | Yes        |
 
-The `status` of a to-do item is `pending`, `in_progress` or `completed`. `parent` is the
+A `setting` event reports that the running agent changed a key after a `/config` change.
+Only the interactive UI sends the request that causes one. The `status` of a to-do item is `pending`, `in_progress` or `completed`. `parent` is the
 `id` of the `subagent` or `programmatic_tool_caller` call that made the nested call.
 When the SDK does not know the context window, `context_window` is `null`.
 
@@ -256,6 +258,9 @@ Other output:
 | `/models`, `/model`        | Opens the list of models                              |
 | `/model PROVIDER/NAME`     | Switches to a model by its name                       |
 | `/theme`                   | Lists the themes                                      |
+| `/config`                  | Opens the list of configuration keys                  |
+| `/config KEY`              | Shows a key, its source and its allowed values        |
+| `/config KEY VALUE`        | Changes a key, applies it and saves it                |
 | `/theme NAME`              | Sets a theme                                          |
 | `/sidebar`                 | Shows or hides the sidebar                            |
 | `/NAME ARGS`               | Runs the prompt template `CONFIG/prompts/NAME.md`     |

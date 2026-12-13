@@ -104,6 +104,9 @@ async fn run(cli: Cli) -> i32 {
                 mcp: mcp_names,
                 skills: skill_names,
                 notices,
+                settings: settings_rows(&cli, &cfg),
+                config_path: config_file(&cli),
+                ephemeral_session: cli.ephemeral_session,
             };
             match buu_tui::run(svc, appr_rx, opts).await {
                 Ok(()) => exit::OK,
@@ -129,10 +132,12 @@ fn driver_options(
     approval: Approval,
     session_id: String,
 ) -> Result<DriverOptions, i32> {
-    let model = cli.model.clone().or(cfg.model.clone()).or_else(|| {
-        // The harness default is Bedrock; prefer Anthropic when only its key is present.
-        std::env::var_os("ANTHROPIC_API_KEY").map(|_| DEFAULT_ANTHROPIC_MODEL.to_owned())
-    });
+    // The harness default is Bedrock; prefer Anthropic when only its key is present.
+    let model = cli
+        .model
+        .clone()
+        .or(cfg.model.clone())
+        .or_else(driver_model_default);
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut skill_dirs = cfg.skills.clone();
     skill_dirs.extend(cli.skills.clone());
@@ -225,6 +230,54 @@ fn check_saved_session(cli: &Cli, id: &str) -> Result<(), String> {
         return Err(format!("no saved session {id} in this directory"));
     }
     Ok(())
+}
+
+/// The configuration file that the command line or the default names.
+fn config_file(cli: &Cli) -> Option<PathBuf> {
+    cli.config.clone().or_else(config::config_path)
+}
+
+/// The rows of `/config`: each key with its value and where the value comes from.
+/// The file and the profile are read again, because the loaded `Config` has lost
+/// which of them set a key.
+fn settings_rows(cli: &Cli, cfg: &Config) -> Vec<buu_config::settings::Setting> {
+    let file = config_file(cli).and_then(|p| config::read_table(&p).ok().flatten());
+    let profile = cli.agent.as_deref().and_then(|name| {
+        let path = config::agents_dir()?.join(format!("{name}.toml"));
+        Some((name, config::read_table(&path).ok().flatten()?))
+    });
+    let mut flags = Vec::new();
+    // The environment variable, when no option is given, is the source.
+    let model_label = if std::env::args().any(|a| a == "-m" || a.starts_with("--model")) {
+        "--model"
+    } else {
+        "BUU_HARNESS_MODEL"
+    };
+    if let Some(model) = &cli.model {
+        flags.push(("model", model.clone(), model_label.to_owned()));
+    } else if cfg.model.is_none()
+        && let Some(model) = driver_model_default()
+    {
+        flags.push(("model", model, "ANTHROPIC_API_KEY".to_owned()));
+    }
+    if let Some(effort) = &cli.model_effort {
+        let label = if std::env::args().any(|a| a.starts_with("--model-effort")) {
+            "--model-effort"
+        } else {
+            "BUU_HARNESS_MODEL_EFFORT_LEVEL"
+        };
+        flags.push(("effort", effort.clone(), label.to_owned()));
+    }
+    buu_config::settings::describe(
+        file.as_ref(),
+        profile.as_ref().map(|(name, table)| (*name, table)),
+        &flags,
+    )
+}
+
+/// The model that start-up picks when none is set: Anthropic, when its key is present.
+fn driver_model_default() -> Option<String> {
+    std::env::var_os("ANTHROPIC_API_KEY").map(|_| DEFAULT_ANTHROPIC_MODEL.to_owned())
 }
 
 /// Loads the config file. On failure it reports the error and gives the exit code.

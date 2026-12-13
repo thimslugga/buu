@@ -127,7 +127,12 @@ impl Config {
 
 /// The TOML table in the file at `path`, checked against the config fields.
 /// `None` when the file does not exist.
-fn read_table(path: &Path) -> Result<Option<toml::Table>, String> {
+///
+/// # Errors
+///
+/// Returns a message that names `path` when the file cannot be read, or does not
+/// parse as a config.
+pub fn read_table(path: &Path) -> Result<Option<toml::Table>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

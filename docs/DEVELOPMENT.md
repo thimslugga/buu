@@ -96,6 +96,7 @@ optional front ends.
 | `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
 | `buu-tui`    | `commands.rs`     | Slash commands and prompt templates                                                  |
 | `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`            |
+| `buu-tui`    | `settings.rs`     | The `/config` list, and the changes that it and `/config KEY VALUE` make             |
 | `buu-agent`  | `driver.rs`       | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
 | `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                            |
 | `buu-agent`  | `service.rs`      | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
@@ -106,6 +107,7 @@ optional front ends.
 | `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                          |
 | `buu-config` | `config.rs`       | `config.toml`, agent profiles and the XDG paths                                      |
 | `buu-config` | `instructions.rs` | `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`     |
+| `buu-config` | `settings.rs`     | The table of config keys, where each value comes from, and saving a key to the file  |
 | `buu-config` | `sessions.rs`     | Listing saved sessions and their forks                                               |
 
 ## Proposals and decisions

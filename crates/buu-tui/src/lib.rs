@@ -16,6 +16,7 @@ pub mod markdown;
 pub mod num;
 pub mod overlay;
 pub mod picker;
+pub mod settings;
 pub mod sidebar;
 pub mod text;
 pub mod theme;
@@ -42,6 +43,7 @@ use buu_agent::driver::{ApprovalRequest, Todo, UiEvent};
 use buu_agent::models::{self, ProviderModels};
 use buu_agent::service::{Command, Service};
 use buu_config::sessions;
+use buu_config::settings::Setting;
 
 pub use text::wrap;
 pub use theme::Theme;
@@ -89,6 +91,11 @@ pub enum KeyOutcome {
     Approve(bool),
     /// The user selected this model in the picker.
     SwitchModel(String),
+    /// The user chose a value in the `/config` list.
+    Change {
+        key: String,
+        value: String,
+    },
 }
 
 /// Token counts of the session, for the sidebar.
@@ -163,6 +170,8 @@ pub struct App {
     pub catalog: Vec<ProviderModels>,
     /// The `/models` picker, when it is open.
     pub picker: Option<Overlay>,
+    /// The `/config` list and the settings behind it.
+    pub config: settings::ConfigState,
     /// The task of the last live lookup of the models.
     lookup: Option<tokio::task::JoinHandle<()>>,
     /// When the oldest unfinished prompt was sent.
@@ -201,6 +210,7 @@ impl App {
             branch: None,
             catalog: Vec::new(),
             picker: None,
+            config: settings::ConfigState::default(),
             lookup: None,
             run_started: None,
             cache: RefCell::new(RowCache::default()),
@@ -379,6 +389,7 @@ impl App {
                 self.push_item(Item::Error(message));
             }
             UiEvent::Todos { items } => self.todos = items,
+            UiEvent::Setting { key, value } => self.setting_applied(&key, &value),
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
                     m.clone_into(&mut self.model);
@@ -457,13 +468,24 @@ impl App {
                 Outcome::None => KeyOutcome::None,
                 Outcome::Close => {
                     self.picker = None;
+                    self.config.model_from_config = false;
                     KeyOutcome::None
                 }
                 Outcome::Select(model) => {
                     self.picker = None;
-                    KeyOutcome::SwitchModel(model)
+                    if std::mem::take(&mut self.config.model_from_config) {
+                        KeyOutcome::Change {
+                            key: "model".into(),
+                            value: model,
+                        }
+                    } else {
+                        KeyOutcome::SwitchModel(model)
+                    }
                 }
             };
+        }
+        if let Some(outcome) = self.config_key(key) {
+            return outcome;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
@@ -849,6 +871,12 @@ pub fn draw(f: &mut Frame, app: &App) {
         ));
     }
     // Over the conversation only: an approval prompt in the composer stays in view.
+    if let Some(o) = &app.config.overlay {
+        o.draw(f, conv, t);
+    }
+    if let Some((_, o)) = &app.config.choice {
+        o.draw(f, conv, t);
+    }
     if let Some(p) = &app.picker {
         p.draw(f, conv, t);
     }
@@ -984,6 +1012,11 @@ pub struct Options {
     pub skills: Vec<String>,
     /// Notes to show when the UI starts.
     pub notices: Vec<String>,
+    /// The rows of `/config`, the file that a change is saved to, and whether
+    /// sessions are off.
+    pub settings: Vec<Setting>,
+    pub config_path: Option<PathBuf>,
+    pub ephemeral_session: bool,
 }
 
 /// Carries out what a submitted line asks for. `lookup` takes the answer of a model
@@ -1036,6 +1069,19 @@ fn act(
             }
         }
         Action::Theme(name) => app.set_theme(name.as_deref()),
+        Action::Config { key: None, .. } => app.open_config(),
+        Action::Config {
+            key: Some(key),
+            value: None,
+        } => app.describe_key(&key),
+        Action::Config {
+            key: Some(key),
+            value: Some(value),
+        } => {
+            if let Some(command) = app.change(&key, &value) {
+                send(command);
+            }
+        }
         Action::Sidebar => app.show_sidebar = !app.show_sidebar,
         Action::Help => app.notice(commands::HELP),
         Action::Message(m) => app.notice(m),
@@ -1072,6 +1118,9 @@ pub async fn run(
         mcp,
         skills,
         notices,
+        settings,
+        config_path,
+        ephemeral_session,
     } = opts;
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut app = App::new(model, session);
@@ -1079,6 +1128,9 @@ pub async fn run(
     app.show_sidebar = sidebar;
     app.mcp = mcp;
     app.skills = skills;
+    app.config.rows = settings;
+    app.config.path = config_path;
+    app.config.ephemeral = ephemeral_session;
     app.project = cwd
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1115,6 +1167,11 @@ pub async fn run(
                     }
                     KeyOutcome::SwitchModel(m) => {
                         let _ = svc.commands.send(Command::SwitchModel(m));
+                    }
+                    KeyOutcome::Change { key, value } => {
+                        if let Some(command) = app.change(&key, &value) {
+                            let _ = svc.commands.send(command);
+                        }
                     }
                     KeyOutcome::Submit(line) => {
                         let action = commands::parse(&line, prompts_dir.as_deref());

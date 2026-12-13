@@ -106,8 +106,9 @@ Credentials come from the environment and are not part of the configuration.
 
 - **Responsibility:** read the files of the user and of the project.
 - **Exposes:** `Config` and the paths of the configuration directory, `instructions`
-  (the `AGENTS.md` files as one text), and `sessions` (the saved sessions and their
-  forks).
+  (the `AGENTS.md` files as one text), `sessions` (the saved sessions and their
+  forks), and `settings` (the table of keys, the source of each value, and saving a
+  key to the file).
 - **Depends on:** the file system. It has no async code and no Strands type.
 
 ### `buu-agent`

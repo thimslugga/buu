@@ -242,6 +242,8 @@ pub enum UiEvent {
     Error { message: String },
     /// A note from the harness itself (session switched, command result). Not terminal.
     Notice { message: String },
+    /// A setting changed in the running agent. A front end can save it. Not terminal.
+    Setting { key: String, value: String },
 }
 
 impl UiEvent {
@@ -762,6 +764,30 @@ impl AgentDriver {
             o.model_instance = None;
         })
         .await
+    }
+
+    /// Changes one setting of the running agent: `model`, `effort`, `subagent`, `monty`
+    /// or `todos`. The agent is built again, and the conversation carries over when
+    /// sessions are on. A failed build leaves the old agent and the old setting.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the key cannot change here, the value does not fit the
+    /// key, or the new agent cannot be built.
+    pub async fn set(&mut self, key: &str, value: &str) -> strands::Result<()> {
+        buu_config::settings::check(key, value).map_err(strands::Error::other)?;
+        let value = value.trim().to_owned();
+        let on = matches!(value.as_str(), "true" | "on");
+        match key {
+            "model" => return self.switch_model(value).await,
+            "effort" => self.rebuild(|o| o.effort = Some(value)).await,
+            "subagent" => self.rebuild(|o| o.subagent = on).await,
+            "monty" => self.rebuild(|o| o.monty = on).await,
+            "todos" => self.rebuild(|o| o.todos = on).await,
+            _ => Err(strands::Error::other(format!(
+                "{key} does not change in a running agent"
+            ))),
+        }
     }
 
     /// Starts a new empty session.

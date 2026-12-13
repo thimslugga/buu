@@ -24,6 +24,11 @@ pub enum Action {
     Theme(Option<String>),
     /// Show or hide the sidebar.
     Sidebar,
+    /// Open the configuration list, show one key, or change one key.
+    Config {
+        key: Option<String>,
+        value: Option<String>,
+    },
     /// Show a message and do nothing else.
     Message(String),
 }
@@ -38,6 +43,7 @@ pub const HELP: &str = "\
 /sessions               list saved sessions
 /compact                summarize the older turns to free context, keep the recent ones
 /theme [name]           set the colour theme, or list the themes
+/config [key] [value]   view the configuration, or change a key and save it
 /sidebar                show or hide the sidebar
 /quit                   exit
 /<name> [args]          run a prompt template from the prompts directory
@@ -66,6 +72,15 @@ pub fn parse(line: &str, prompts: Option<&Path>) -> Action {
         "models" => Action::Models,
         "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
+        "config" => {
+            let (key, value) = args
+                .split_once(char::is_whitespace)
+                .map_or((args, ""), |(k, v)| (k, v.trim()));
+            Action::Config {
+                key: (!key.is_empty()).then(|| key.to_owned()),
+                value: (!value.is_empty()).then(|| value.to_owned()),
+            }
+        }
         "resume" if args.is_empty() => Action::Message("usage: /resume <id>".into()),
         "resume" => Action::Resume(args.to_owned()),
         _ => match load_template(prompts, name) {
@@ -100,6 +115,24 @@ pub fn expand(template: &str, args: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_takes_an_optional_key_and_value() {
+        let cfg = |k: Option<&str>, v: Option<&str>| Action::Config {
+            key: k.map(Into::into),
+            value: v.map(Into::into),
+        };
+        assert_eq!(parse("/config", None), cfg(None, None));
+        assert_eq!(parse("/config effort", None), cfg(Some("effort"), None));
+        assert_eq!(
+            parse("/config effort high", None),
+            cfg(Some("effort"), Some("high"))
+        );
+        assert_eq!(
+            parse("/config model a/b c", None),
+            cfg(Some("model"), Some("a/b c"))
+        );
+    }
 
     #[test]
     fn plain_text_is_a_prompt() {
