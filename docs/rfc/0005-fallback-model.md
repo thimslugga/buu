@@ -125,8 +125,9 @@ says so in a notice at the start.
 2. Add the key to `Config`, to `cli.rs` and to `driver_options`.
 3. Write `fallback_reason` with a unit test for each variant.
 4. Add the fallback to `AgentDriver::run`, with the notices.
-5. Update the "Usage" and "Configuration" sections of `README.md`. If the work of
-   [RFC-0003](0003-config-command.md) is done, add the key to its key table as view only.
+5. Update the "Usage" and "Configuration" sections of `README.md`. Add a
+   view-only row for the key to `KEYS` in `crates/core/buu-config/src/settings.rs`
+   ([RFC-0003](0003-config-command.md) is done). A test in that file fails without it.
 6. Run `just check`.
 
 These rules from `AGENTS.md` apply:

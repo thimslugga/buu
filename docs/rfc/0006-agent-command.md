@@ -3,7 +3,7 @@ id: "0006"
 title: "switch the agent profile inside a session"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -55,7 +55,7 @@ Non-goals:
 | `/agent <name>` | Switches to the profile                                       |
 | `/agent off`    | Switches to the configuration file with no profile            |
 
-1. The list uses the overlay of [RFC-0001](0001-models-picker.md). A row has the name
+1. The list uses `overlay.rs` ([RFC-0001](0001-models-picker.md), done). A row has the name
    and the description. Enter switches, and Esc closes.
 
 2. A switch loads the configuration file and the profile again from disk. An edit to a
@@ -129,8 +129,9 @@ In `buu-tui`:
 - The list reads the profile names with `buu_config::config::agent_names` and the
   descriptions from the files.
 - `apply_event` updates the model, the theme, the sidebar and the lists from
-  `AgentSwitched`. If [RFC-0003](0003-config-command.md) is built, it also asks for
-  the rows of `/config` again.
+  `AgentSwitched`. It also builds the rows of `/config` again with
+  `settings::describe` ([RFC-0003](0003-config-command.md), done), because the source of
+  each value changes with the profile.
 
 ### Tasks for the worker
 
@@ -150,7 +151,7 @@ These rules from `AGENTS.md` apply:
 
 - The CLI prints only through `print_line` and `report`.
 - A front end does not use a Strands type. `Loaded` passes through the UI as one value.
-- Build [RFC-0001](0001-models-picker.md) first, for `overlay.rs`.
+- Reuse `overlay.rs` and the `App::config` rows. Do not copy them.
 
 ### Acceptance checks
 
@@ -193,7 +194,7 @@ back, revert the commit.
 
 - Apply only the `instructions` and the tools of a profile, and leave the safety keys
   as they were at the start. It is safer, and a profile then means two things.
-- A typed command with no list. It is smaller. The overlay exists after RFC-0001, and the list is a small addition.
+- A typed command with no list. It is smaller. The overlay exists, and the list is a small addition.
 - Build the driver options inside the UI. The UI then needs the command-line options
   and the Strands types.
 
@@ -221,4 +222,4 @@ back, revert the commit.
 - `crates/buu-cli/src/main.rs`: `driver_options` and `agent_notice`.
 - `crates/buu-agent/src/service.rs`: `Command` and `spawn`.
 - `crates/core/buu-config/src/config.rs`: `load_with_agent` and `agent_names`.
-- [RFC-0001](0001-models-picker.md): the shared overlay.
+- [RFC-0001](0001-models-picker.md): the shared overlay. [RFC-0003](0003-config-command.md): the rows of `/config`.

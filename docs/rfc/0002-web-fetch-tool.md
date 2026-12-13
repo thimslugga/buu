@@ -3,7 +3,7 @@ id: "0002"
 title: "turn on the web fetch tool"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -318,6 +318,6 @@ change, revert the commit. buu stores nothing new.
 - `crates/buu-agent/src/protect.rs`: the check for protected paths, an example of a
   check that also applies with `--yolo`.
 - `crates/buu-agent/tests/agents.rs`: the tests for helper agents.
-- [RFC-0001](0001-models-picker.md): the other open proposal. It adds `reqwest` to the
-  same crate.
+- [RFC-0001](0001-models-picker.md): done. It added `reqwest` to the `buu-agent`
+  crate.
 - [`docs/findings.md`](../findings.md): what was verified about the Strands crates.

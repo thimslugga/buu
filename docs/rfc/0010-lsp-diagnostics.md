@@ -3,7 +3,7 @@ id: "0010"
 title: "show the model the diagnostics of language servers"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -267,4 +267,4 @@ turn the feature off, remove the tables. To roll back, revert the commit.
 - `crates/buu-agent/src/cli_tools.rs`: an extension that adds tools from the
   configuration.
 - `crates/buu-agent/src/sandbox.rs`: `ShellSandbox::wrap`.
-- [RFC-0003](0003-config-command.md): its key table gets `lsp` as a view-only row.
+- [RFC-0003](0003-config-command.md): done. Add `lsp` as a view-only row of `KEYS` in `crates/core/buu-config/src/settings.rs`.

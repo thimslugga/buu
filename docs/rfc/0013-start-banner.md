@@ -3,7 +3,7 @@ id: "0013"
 title: "show a banner at the start of the interactive UI"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -153,8 +153,8 @@ Rules for the picture:
 4. Write `banner.rs` with its tests.
 5. Add `Item::Banner`, the option and the `/new` case.
 6. Add the `banner` key to `Config` and to the "Configuration" section of `README.md`.
-   If the work of [RFC-0003](0003-config-command.md) is done, add the key to its key
-   table as a key that the user can change.
+   Add the key to `KEYS` in `crates/core/buu-config/src/settings.rs` as a key that the
+   user can change ([RFC-0003](0003-config-command.md) is done). A test fails without it.
 7. Update the module table in `docs/DEVELOPMENT.md`.
 8. Run `just check` and `just bench-tui`.
 
