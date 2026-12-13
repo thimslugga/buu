@@ -10,7 +10,7 @@ use clap::{CommandFactory, Parser, Subcommand};
     clippy::struct_excessive_bools,
     reason = "each bool is one command-line flag"
 )]
-#[derive(Debug, Parser)]
+#[derive(Debug, Clone, Parser)]
 #[command(name = "buu", version, about)]
 pub struct Cli {
     #[command(subcommand)]

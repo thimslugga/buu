@@ -178,18 +178,19 @@ program makes goes through the approval itself.
 JSON mode prints these events, one JSON object on a line. RPC mode sends the same
 events. Each object has a `type` field.
 
-| `type`       | Fields                                                                                                   | Ends a run |
-| ------------ | -------------------------------------------------------------------------------------------------------- | ---------- |
-| `text`       | `text`                                                                                                   | No         |
-| `tool_start` | `id`, `name`, `input`, and `parent` for a nested call                                                    | No         |
-| `tool_end`   | `id`, `name`, `ok`, `output`, `diff` for a `write` or `edit` that worked, and `parent` for a nested call | No         |
-| `usage`      | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                          | No         |
-| `todos`      | `items`: a list of `content`, `active_form` and `status`                                                 | No         |
-| `setting`    | `key`, `value`                                                                                           | No         |
-| `notice`     | `message`                                                                                                | No         |
-| `done`       | `stop_reason`                                                                                            | Yes        |
-| `cancelled`  | none                                                                                                     | Yes        |
-| `error`      | `message`                                                                                                | Yes        |
+| `type`           | Fields                                                                                                     | Ends a run |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | ---------- |
+| `text`           | `text`                                                                                                     | No         |
+| `tool_start`     | `id`, `name`, `input`, and `parent` for a nested call                                                      | No         |
+| `tool_end`       | `id`, `name`, `ok`, `output`, `diff` for a `write` or `edit` that worked, and `parent` for a nested call   | No         |
+| `usage`          | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                            | No         |
+| `todos`          | `items`: a list of `content`, `active_form` and `status`                                                   | No         |
+| `agent_switched` | `info`: the profile, its description, model, theme, sidebar, MCP servers, skills and the rows of `/config` | No         |
+| `setting`        | `key`, `value`                                                                                             | No         |
+| `notice`         | `message`                                                                                                  | No         |
+| `done`           | `stop_reason`                                                                                              | Yes        |
+| `cancelled`      | none                                                                                                       | Yes        |
+| `error`          | `message`                                                                                                  | Yes        |
 
 A `setting` event reports that the running agent changed a key after a `/config` change.
 Only the interactive UI sends the request that causes one. The `status` of a to-do item is `pending`, `in_progress` or `completed`. `parent` is the
@@ -258,6 +259,8 @@ Other output:
 | `/models`, `/model`        | Opens the list of models                              |
 | `/model PROVIDER/NAME`     | Switches to a model by its name                       |
 | `/theme`                   | Lists the themes                                      |
+| `/agent`                   | Opens the list of agent profiles                      |
+| `/agent NAME`              | Switches to a profile. `off` is no profile            |
 | `/config`                  | Opens the list of configuration keys                  |
 | `/config KEY`              | Shows a key, its source and its allowed values        |
 | `/config KEY VALUE`        | Changes a key, applies it and saves it                |

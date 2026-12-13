@@ -10,6 +10,7 @@
 // Numbers convert through `num::ratio` and `num::cells`.
 #![deny(clippy::as_conversions)]
 
+pub mod agents;
 pub mod commands;
 pub mod highlight;
 pub mod markdown;
@@ -91,6 +92,8 @@ pub enum KeyOutcome {
     Approve(bool),
     /// The user selected this model in the picker.
     SwitchModel(String),
+    /// The user chose an agent profile in the `/agent` list. `None` is no profile.
+    SwitchAgent(Option<String>),
     /// The user chose a value in the `/config` list.
     Change {
         key: String,
@@ -390,6 +393,7 @@ impl App {
             }
             UiEvent::Todos { items } => self.todos = items,
             UiEvent::Setting { key, value } => self.setting_applied(&key, &value),
+            UiEvent::AgentSwitched { info } => self.agent_switched(info),
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
                     m.clone_into(&mut self.model);
@@ -483,6 +487,9 @@ impl App {
                     }
                 }
             };
+        }
+        if let Some(outcome) = self.agents_key(key) {
+            return outcome;
         }
         if let Some(outcome) = self.config_key(key) {
             return outcome;
@@ -871,6 +878,9 @@ pub fn draw(f: &mut Frame, app: &App) {
         ));
     }
     // Over the conversation only: an approval prompt in the composer stays in view.
+    if let Some(o) = &app.config.agents {
+        o.draw(f, conv, t);
+    }
     if let Some(o) = &app.config.overlay {
         o.draw(f, conv, t);
     }
@@ -1017,6 +1027,8 @@ pub struct Options {
     pub settings: Vec<Setting>,
     pub config_path: Option<PathBuf>,
     pub ephemeral_session: bool,
+    /// The agent profile that the session started with.
+    pub agent: Option<String>,
 }
 
 /// Carries out what a submitted line asks for. `lookup` takes the answer of a model
@@ -1069,6 +1081,8 @@ fn act(
             }
         }
         Action::Theme(name) => app.set_theme(name.as_deref()),
+        Action::Agent(None) => app.open_agents(),
+        Action::Agent(Some(name)) => send(App::switch_agent(&name)),
         Action::Config { key: None, .. } => app.open_config(),
         Action::Config {
             key: Some(key),
@@ -1121,6 +1135,7 @@ pub async fn run(
         settings,
         config_path,
         ephemeral_session,
+        agent,
     } = opts;
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut app = App::new(model, session);
@@ -1128,9 +1143,7 @@ pub async fn run(
     app.show_sidebar = sidebar;
     app.mcp = mcp;
     app.skills = skills;
-    app.config.rows = settings;
-    app.config.path = config_path;
-    app.config.ephemeral = ephemeral_session;
+    app.config = settings::ConfigState::new(settings, config_path, ephemeral_session, agent);
     app.project = cwd
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -1167,6 +1180,9 @@ pub async fn run(
                     }
                     KeyOutcome::SwitchModel(m) => {
                         let _ = svc.commands.send(Command::SwitchModel(m));
+                    }
+                    KeyOutcome::SwitchAgent(a) => {
+                        let _ = svc.commands.send(Command::SwitchAgent(a));
                     }
                     KeyOutcome::Change { key, value } => {
                         if let Some(command) = app.change(&key, &value) {

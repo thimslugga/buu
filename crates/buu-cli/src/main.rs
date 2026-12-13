@@ -28,7 +28,7 @@ fn main() {
 }
 
 async fn run(cli: Cli) -> i32 {
-    let cfg = match load_config(&cli) {
+    let cfg = match load_config(&cli, cli.agent.as_deref()) {
         Ok(c) => c,
         Err(code) => return code,
     };
@@ -50,6 +50,7 @@ async fn run(cli: Cli) -> i32 {
 
     // Approvals: interactive modes ask; print and JSON deny unless --yolo.
     let (appr_tx, appr_rx) = mpsc::unbounded_channel();
+    let appr_tx_for_loader = appr_tx.clone();
     let approval = match (yolo(&cli, &cfg), mode) {
         (true, _) => Approval::Off,
         (false, Mode::Interactive | Mode::Rpc | Mode::Acp) => Approval::Ask(appr_tx),
@@ -63,7 +64,7 @@ async fn run(cli: Cli) -> i32 {
     let model = opts.model.clone();
     let (mcp_names, skill_names) = sidebar_names(opts.mcp_servers.as_deref(), &opts.skill_dirs);
     let mut notices = monty_notices(opts.monty);
-    notices.extend(agent_notice(&cli, &cfg));
+    notices.extend(agent_notice(cli.agent.as_deref(), &cfg));
     let driver = match AgentDriver::new(opts).await {
         Ok(d) => d,
         Err(e) => {
@@ -71,7 +72,7 @@ async fn run(cli: Cli) -> i32 {
             return exit::SETUP;
         }
     };
-    let svc = service::spawn(driver);
+    let svc = spawn_service(driver, &cli, mode, appr_tx_for_loader);
 
     cancel_on_ctrl_c(svc.cancel.clone());
 
@@ -104,7 +105,13 @@ async fn run(cli: Cli) -> i32 {
                 mcp: mcp_names,
                 skills: skill_names,
                 notices,
-                settings: settings_rows(&cli, &cfg),
+                settings: settings_rows(
+                    &cli,
+                    cli.agent.as_deref(),
+                    config::agents_dir().as_deref(),
+                    &cfg,
+                ),
+                agent: cli.agent.clone(),
                 config_path: config_file(&cli),
                 ephemeral_session: cli.ephemeral_session,
             };
@@ -117,6 +124,26 @@ async fn run(cli: Cli) -> i32 {
             }
         }
     }
+}
+
+/// Starts the agent task. Only the interactive UI can switch the agent profile.
+fn spawn_service(
+    driver: AgentDriver,
+    cli: &Cli,
+    mode: Mode,
+    approvals: mpsc::UnboundedSender<buu_agent::ApprovalRequest>,
+) -> service::Service {
+    if mode != Mode::Interactive {
+        return service::spawn(driver);
+    }
+    let shared = std::sync::Arc::new(cli.clone());
+    let ask = Approval::Ask(approvals);
+    service::spawn_with(
+        driver,
+        std::sync::Arc::new(move |name| {
+            load_agent(&shared, name, config::agents_dir().as_deref(), &ask)
+        }),
+    )
 }
 
 /// True when tools run without asking: `--yolo`, or `approval = "off"` in the config.
@@ -240,10 +267,15 @@ fn config_file(cli: &Cli) -> Option<PathBuf> {
 /// The rows of `/config`: each key with its value and where the value comes from.
 /// The file and the profile are read again, because the loaded `Config` has lost
 /// which of them set a key.
-fn settings_rows(cli: &Cli, cfg: &Config) -> Vec<buu_config::settings::Setting> {
+fn settings_rows(
+    cli: &Cli,
+    agent: Option<&str>,
+    agents: Option<&std::path::Path>,
+    cfg: &Config,
+) -> Vec<buu_config::settings::Setting> {
     let file = config_file(cli).and_then(|p| config::read_table(&p).ok().flatten());
-    let profile = cli.agent.as_deref().and_then(|name| {
-        let path = config::agents_dir()?.join(format!("{name}.toml"));
+    let profile = agent.and_then(|name| {
+        let path = agents?.join(format!("{name}.toml"));
         Some((name, config::read_table(&path).ok().flatten()?))
     });
     let mut flags = Vec::new();
@@ -281,13 +313,44 @@ fn driver_model_default() -> Option<String> {
 }
 
 /// Loads the config file. On failure it reports the error and gives the exit code.
-fn load_config(cli: &Cli) -> Result<Config, i32> {
+fn load_config(cli: &Cli, agent: Option<&str>) -> Result<Config, i32> {
     let path = cli.config.clone().or_else(config::config_path);
     let agents = config::agents_dir();
-    Config::load_with_agent(path.as_deref(), agents.as_deref(), cli.agent.as_deref()).map_err(|e| {
+    Config::load_with_agent(path.as_deref(), agents.as_deref(), agent).map_err(|e| {
         report(e);
         exit::SETUP
     })
+}
+
+/// Loads an agent profile again, for `/agent`: the config file with the profile over
+/// it, the command-line options over that, and what the UI shows for the result.
+/// `ask` is the approval of the mode, which `--yolo` and `approval = "off"` replace.
+fn load_agent(
+    cli: &Cli,
+    name: Option<&str>,
+    agents: Option<&std::path::Path>,
+    ask: &Approval,
+) -> Result<service::Loaded, String> {
+    let cfg = Config::load_with_agent(config_file(cli).as_deref(), agents, name)?;
+    let approval = if yolo(cli, &cfg) {
+        Approval::Off
+    } else {
+        ask.clone()
+    };
+    let opts = driver_options(cli, &cfg, approval, String::new())
+        .map_err(|_| "cannot set up the agent; buu wrote the reason to stderr".to_owned())?;
+    let (mcp, skills) = sidebar_names(opts.mcp_servers.as_deref(), &opts.skill_dirs);
+    let info = service::AgentInfo {
+        name: name.map(str::to_owned),
+        description: cfg.description.clone(),
+        model: opts.model.clone(),
+        theme: cfg.theme.clone(),
+        sidebar: cfg.sidebar.unwrap_or(true),
+        mcp,
+        skills,
+        settings: settings_rows(cli, name, agents, &cfg),
+    };
+    Ok(service::Loaded { opts, info })
 }
 
 /// Prints the saved sessions, as a list of ids or as a tree of forks.
@@ -409,8 +472,8 @@ fn policy_path(cli: &Cli, cfg: &Config) -> Option<PathBuf> {
 
 /// Notes for the start of the interactive UI about how Monty runs.
 /// Names the agent profile in use, with its description when it has one.
-fn agent_notice(cli: &Cli, cfg: &Config) -> Option<String> {
-    let name = cli.agent.as_deref()?;
+fn agent_notice(name: Option<&str>, cfg: &Config) -> Option<String> {
+    let name = name?;
     Some(match &cfg.description {
         Some(description) => format!("agent profile: {name} ({description})"),
         None => format!("agent profile: {name}"),
@@ -478,4 +541,75 @@ fn print_line(line: impl std::fmt::Display) {
 )]
 fn report(message: impl std::fmt::Display) {
     eprintln!("buu: {message}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A config file and an agents directory in `dir`.
+    fn files(dir: &std::path::Path) -> Cli {
+        std::fs::create_dir_all(dir.join("agents")).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "model = \"file/m\"\neffort = \"low\"\nsidebar = false\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("agents/p.toml"),
+            "description = \"Plans\"\neffort = \"high\"\nmodel = \"profile/m\"\n",
+        )
+        .unwrap();
+        let file = dir.join("config.toml");
+        Cli::try_parse_checked(["buu", "--config", file.to_str().unwrap()]).unwrap()
+    }
+
+    fn row<'a>(l: &'a service::Loaded, key: &str) -> &'a buu_config::settings::Setting {
+        l.info.settings.iter().find(|s| s.key == key).unwrap()
+    }
+
+    #[test]
+    fn a_profile_goes_over_the_file_and_no_profile_is_the_file_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = files(dir.path());
+        let agents = dir.path().join("agents");
+        let with = load_agent(&cli, Some("p"), Some(&agents), &Approval::Deny).unwrap();
+        assert_eq!(with.opts.effort.as_deref(), Some("high"));
+        assert_eq!(with.opts.model.as_deref(), Some("profile/m"));
+        assert_eq!(with.info.description.as_deref(), Some("Plans"));
+        assert_eq!(with.info.name.as_deref(), Some("p"));
+        assert!(!with.info.sidebar);
+        assert_eq!(
+            row(&with, "effort").source,
+            buu_config::settings::Source::Profile("p".into())
+        );
+        let none = load_agent(&cli, None, Some(&agents), &Approval::Deny).unwrap();
+        assert_eq!(none.opts.effort.as_deref(), Some("low"));
+        assert_eq!(none.opts.model.as_deref(), Some("file/m"));
+        assert_eq!(none.info.name, None);
+    }
+
+    #[test]
+    fn a_command_line_option_beats_the_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cli = files(dir.path());
+        cli.model = Some("cli/m".into());
+        cli.yolo = true;
+        let agents = dir.path().join("agents");
+        let l = load_agent(&cli, Some("p"), Some(&agents), &Approval::Deny).unwrap();
+        assert_eq!(l.opts.model.as_deref(), Some("cli/m"));
+        assert!(matches!(l.opts.approval, Approval::Off));
+        assert_eq!(row(&l, "model").value, "cli/m");
+    }
+
+    #[test]
+    fn a_missing_profile_names_the_ones_that_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = files(dir.path());
+        let agents = dir.path().join("agents");
+        let Err(err) = load_agent(&cli, Some("nope"), Some(&agents), &Approval::Deny) else {
+            panic!("a profile that does not exist loaded");
+        };
+        assert!(err.contains("nope") && err.contains("profiles: p"), "{err}");
+    }
 }

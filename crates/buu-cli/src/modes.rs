@@ -58,7 +58,8 @@ pub async fn run_oneshot(
                 UiEvent::ToolEnd { .. }
                 | UiEvent::Usage { .. }
                 | UiEvent::Todos { .. }
-                | UiEvent::Setting { .. } => {}
+                | UiEvent::Setting { .. }
+                | UiEvent::AgentSwitched { .. } => {}
             }
         }
         match ev {

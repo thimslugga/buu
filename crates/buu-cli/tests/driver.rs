@@ -957,3 +957,137 @@ async fn a_set_command_that_fails_keeps_the_old_agent() {
         text: "still here".into()
     }));
 }
+
+fn loaded(
+    model: &Arc<MockModel>,
+    dir: &std::path::Path,
+    todos: bool,
+    name: &str,
+) -> service::Loaded {
+    service::Loaded {
+        opts: DriverOptions {
+            sessions: true,
+            session_dir: Some(dir.to_path_buf()),
+            todos,
+            instructions: Some(format!("INSTR-{name}")),
+            ..opts(model)
+        },
+        info: service::AgentInfo {
+            name: Some(name.into()),
+            description: None,
+            model: None,
+            theme: None,
+            sidebar: true,
+            mcp: Vec::new(),
+            skills: Vec::new(),
+            settings: Vec::new(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn switching_the_agent_keeps_the_conversation_and_applies_the_new_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("one"),
+        MockTurn::text("two"),
+    ]));
+    let start = loaded(&model, dir.path(), true, "a").opts;
+    let driver = AgentDriver::new(DriverOptions {
+        session_id: Some("s1".into()),
+        ..start
+    })
+    .await
+    .unwrap();
+    let (m, d) = (model.clone(), dir.path().to_path_buf());
+    let loader: service::Loader = Arc::new(move |name| match name {
+        Some("bad") => Err("no agent profile \"bad\"".to_owned()),
+        Some(n) => Ok(loaded(&m, &d, false, n)),
+        None => Ok(loaded(&m, &d, true, "none")),
+    });
+    let mut svc = service::spawn_with(driver, loader);
+    let send = |c| svc.commands.send(c).unwrap();
+    send(Command::Prompt("hello there".into()));
+    send(Command::SwitchAgent(Some("bad".into())));
+    send(Command::SwitchAgent(Some("b".into())));
+    send(Command::Prompt("and again".into()));
+    send(Command::Shutdown);
+    let events = drain(&mut svc).await;
+    let switched: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::AgentSwitched { info } => info.name.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(switched, ["b"], "{events:?}");
+    assert!(events.iter().any(|e| matches!(
+        e, UiEvent::Notice { message } if message.contains("agent switch failed") && message.contains("bad")
+    )));
+    let requests = model.requests();
+    let last = format!("{:?}", requests.last().unwrap());
+    assert!(last.contains("hello there"), "the first prompt was lost");
+    let first = format!("{:?}", requests[0]);
+    assert!(first.contains("INSTR-a") && first.contains("todo_write"));
+    assert!(
+        last.contains("INSTR-b") && !last.contains("INSTR-a") && !last.contains("todo_write"),
+        "the new options did not apply"
+    );
+}
+
+#[tokio::test]
+async fn switching_the_agent_is_refused_with_sessions_off_or_without_a_loader() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("ok")]));
+    let (m, d) = (model.clone(), std::env::temp_dir());
+    let loader: service::Loader = Arc::new(move |n| Ok(loaded(&m, &d, true, n.unwrap_or("x"))));
+    let mut svc = service::spawn_with(AgentDriver::new(opts(&model)).await.unwrap(), loader);
+    svc.commands
+        .send(Command::SwitchAgent(Some("p".into())))
+        .unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(
+        events.iter().any(|e| matches!(
+            e, UiEvent::Notice { message } if message.contains("sessions are off")
+        )),
+        "{events:?}"
+    );
+
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::SwitchAgent(None)).unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(
+        events.iter().any(|e| matches!(
+            e, UiEvent::Notice { message } if message.contains("cannot switch the agent")
+        )),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_resumed_session_uses_the_instructions_of_the_new_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = |model: &Arc<MockModel>, instructions: &str| DriverOptions {
+        sessions: true,
+        session_dir: Some(dir.path().to_path_buf()),
+        session_id: Some("s1".into()),
+        instructions: Some(instructions.into()),
+        ..opts(model)
+    };
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("one")]));
+    let mut driver = AgentDriver::new(start(&model, "INSTR-old")).await.unwrap();
+    collect(&mut driver, "first").await;
+    driver.shutdown().await.unwrap();
+
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("two")]));
+    let mut driver = AgentDriver::new(start(&model, "INSTR-new")).await.unwrap();
+    collect(&mut driver, "second").await;
+    driver.shutdown().await.unwrap();
+    let seen = format!("{:?}", model.requests()[0]);
+    assert!(seen.contains("first"), "the session was not restored");
+    assert!(
+        seen.contains("INSTR-new") && !seen.contains("INSTR-old"),
+        "{seen}"
+    );
+}

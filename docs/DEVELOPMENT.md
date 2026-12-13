@@ -96,6 +96,7 @@ optional front ends.
 | `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
 | `buu-tui`    | `commands.rs`     | Slash commands and prompt templates                                                  |
 | `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`            |
+| `buu-tui`    | `agents.rs`       | The `/agent` list, and what the UI takes from a switched profile                     |
 | `buu-tui`    | `settings.rs`     | The `/config` list, and the changes that it and `/config KEY VALUE` make             |
 | `buu-agent`  | `driver.rs`       | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
 | `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                            |

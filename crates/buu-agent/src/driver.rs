@@ -244,6 +244,8 @@ pub enum UiEvent {
     Notice { message: String },
     /// A setting changed in the running agent. A front end can save it. Not terminal.
     Setting { key: String, value: String },
+    /// The agent profile changed. Not terminal.
+    AgentSwitched { info: crate::service::AgentInfo },
 }
 
 impl UiEvent {
@@ -676,7 +678,15 @@ impl AgentDriver {
         let session_id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(session_id.clone());
         let activity = Arc::new(Activity::default());
-        let agent = build_agent(&opts, &session_id, &activity).await?;
+        // A saved session brings back its system prompt, so a resumed one is settled.
+        let resumed = opts.sessions
+            && opts
+                .session_dir
+                .clone()
+                .unwrap_or_else(buu_config::sessions::default_dir)
+                .join(&session_id)
+                .is_dir();
+        let agent = build_agent(&opts, &session_id, &activity, resumed).await?;
         Ok(Self {
             agent,
             cancel: Arc::new(Notify::new()),
@@ -788,6 +798,23 @@ impl AgentDriver {
                 "{key} does not change in a running agent"
             ))),
         }
+    }
+
+    /// Replaces the options of the agent, for another agent profile. The session id
+    /// stays, and the agent is built again. A failed build leaves the old agent.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when sessions are off, because the conversation would be
+    /// lost, or when the new agent cannot be built (see [`AgentDriver::new`]).
+    pub async fn replace_options(&mut self, mut opts: DriverOptions) -> strands::Result<()> {
+        if !self.opts.sessions {
+            return Err(strands::Error::other(
+                "sessions are off, so the conversation would be lost",
+            ));
+        }
+        opts.session_id = Some(self.session_id.clone());
+        self.rebuild(|o| *o = opts).await
     }
 
     /// Starts a new empty session.
@@ -942,7 +969,7 @@ impl AgentDriver {
         edit(&mut opts);
         let id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(id.clone());
-        let agent = build_agent(&opts, &id, &self.activity).await?;
+        let agent = build_agent(&opts, &id, &self.activity, true).await?;
         let old = std::mem::replace(&mut self.agent, agent);
         let mut old = old;
         self.activity.forget_todos();
@@ -1029,6 +1056,7 @@ async fn build_agent(
     opts: &DriverOptions,
     session_id: &str,
     activity: &Arc<Activity>,
+    settle: bool,
 ) -> strands::Result<strands::Agent> {
     let cwd = std::env::current_dir()
         .map(|p| p.display().to_string())
@@ -1100,7 +1128,7 @@ async fn build_agent(
     }
 
     let b = HarnessAgentOptions::builder()
-        .system_prompt(SystemPrompt::Text(prompt))
+        .system_prompt(SystemPrompt::Text(prompt.clone()))
         .builtin_tools(tools)
         .memory(false)
         .session(session)
@@ -1112,7 +1140,15 @@ async fn build_agent(
         .maybe_interventions(interventions(opts)?)
         .maybe_effort(effort)
         .maybe_model(model);
-    create_harness(b.build()).await
+    let mut agent = create_harness(b.build()).await?;
+    if settle {
+        // The session of a new agent brings back the system prompt of the run that
+        // saved it, and the restore happens when the plugins start. Start them now and
+        // set the prompt for these options after it.
+        agent.initialize().await?;
+        agent.set_system_prompt(Some(SystemPrompt::Text(prompt)));
+    }
+    Ok(agent)
 }
 
 /// The checks each tool call goes through: the Cedar policy, when there is one,

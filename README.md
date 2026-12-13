@@ -223,6 +223,13 @@ that names the files to change.
 """
 ```
 
+`/agent` lists the profiles with their descriptions, and Enter switches to one. `/agent <name>`
+switches by name, and `/agent off` goes back to the config file alone. A switch reads the
+config file and the profile again. The agent then runs on the new settings, and the
+conversation stays. Options of the command line still win over the profile. The notice lists the
+safety keys that changed, such as `approval` or `sandbox`. A switch needs sessions, so it
+does not work with `--ephemeral-session`. A profile that does not load leaves the session as it was.
+
 A profile applies to the whole session and works in every mode. buu stops at start-up
 when the profile doesn't exist, and the message lists the ones that do.
 

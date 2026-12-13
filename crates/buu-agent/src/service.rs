@@ -7,7 +7,31 @@ use std::sync::Arc;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
-use crate::driver::{AgentDriver, UiEvent};
+use crate::driver::{AgentDriver, DriverOptions, UiEvent};
+
+/// What a front end shows about an agent profile that was just applied.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AgentInfo {
+    /// The profile, or `None` for the config file alone.
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub model: Option<String>,
+    pub theme: Option<String>,
+    pub sidebar: bool,
+    pub mcp: Vec<String>,
+    pub skills: Vec<String>,
+    /// The rows of `/config` for the new profile.
+    pub settings: Vec<buu_config::settings::Setting>,
+}
+
+/// New driver options and what to show for them.
+pub struct Loaded {
+    pub opts: DriverOptions,
+    pub info: AgentInfo,
+}
+
+/// Loads a profile again from disk. `None` is the config file alone.
+pub type Loader = Arc<dyn Fn(Option<&str>) -> Result<Loaded, String> + Send + Sync>;
 
 /// A command for the agent task. Commands run in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +48,8 @@ pub enum Command {
     Fork,
     /// Summarize the conversation to free context.
     Compact,
+    /// Switch to an agent profile, or to none. See `spawn_with`.
+    SwitchAgent(Option<String>),
     /// Change a setting of the running agent. See `AgentDriver::set`.
     Set { key: String, value: String },
     /// Flush and stop the task.
@@ -42,8 +68,17 @@ pub struct Service {
     pub task: JoinHandle<()>,
 }
 
-/// Spawns the agent task.
-pub fn spawn(mut driver: AgentDriver) -> Service {
+/// Spawns the agent task. `SwitchAgent` is refused.
+pub fn spawn(driver: AgentDriver) -> Service {
+    start(driver, None)
+}
+
+/// Spawns the agent task with a `loader`, so that `SwitchAgent` works.
+pub fn spawn_with(driver: AgentDriver, loader: Loader) -> Service {
+    start(driver, Some(loader))
+}
+
+fn start(mut driver: AgentDriver, loader: Option<Loader>) -> Service {
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<Command>();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel::<UiEvent>();
     let cancel = driver.cancel_handle();
@@ -104,6 +139,21 @@ pub fn spawn(mut driver: AgentDriver) -> Service {
                     Ok(()) => notice(format!("session: {id}")),
                     Err(e) => notice(format!("resume failed: {e}")),
                 },
+                Command::SwitchAgent(name) => {
+                    let result = match &loader {
+                        Some(load) => load(name.as_deref()),
+                        None => Err("this mode cannot switch the agent".to_owned()),
+                    };
+                    match result {
+                        Ok(Loaded { opts, info }) => match driver.replace_options(opts).await {
+                            Ok(()) => {
+                                let _ = ev_tx.send(UiEvent::AgentSwitched { info });
+                            }
+                            Err(e) => notice(format!("agent switch failed: {e}")),
+                        },
+                        Err(e) => notice(format!("agent switch failed: {e}")),
+                    }
+                }
                 Command::Set { key, value } => match driver.set(&key, &value).await {
                     Ok(()) => {
                         let _ = ev_tx.send(UiEvent::Setting { key, value });

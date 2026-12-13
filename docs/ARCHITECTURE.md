@@ -121,6 +121,8 @@ Credentials come from the environment and are not part of the configuration.
     starts, resumes, forks and compacts a session.
   - `Service` and `Command`: the driver on its own task. A front end sends commands
     on a channel, reads events on another, and cancels with a `Notify`.
+  - `Loader` and `AgentInfo`: a front end gives the service a function that loads an
+    agent profile again, and `Command::SwitchAgent` uses it.
   - `Approval` and `ApprovalRequest`: the request for a yes before a tool call.
   - `Extension`: a trait for compiled-in tools and SDK plugins. `protect`,
     `sandbox` and `cli_tools` are the extensions of this crate.

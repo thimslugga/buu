@@ -24,6 +24,8 @@ pub enum Action {
     Theme(Option<String>),
     /// Show or hide the sidebar.
     Sidebar,
+    /// Open the list of agent profiles, or switch to one. `off` is no profile.
+    Agent(Option<String>),
     /// Open the configuration list, show one key, or change one key.
     Config {
         key: Option<String>,
@@ -43,6 +45,7 @@ pub const HELP: &str = "\
 /sessions               list saved sessions
 /compact                summarize the older turns to free context, keep the recent ones
 /theme [name]           set the colour theme, or list the themes
+/agent [name|off]       list the agent profiles, or switch to one
 /config [key] [value]   view the configuration, or change a key and save it
 /sidebar                show or hide the sidebar
 /quit                   exit
@@ -72,6 +75,8 @@ pub fn parse(line: &str, prompts: Option<&Path>) -> Action {
         "models" => Action::Models,
         "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
+        "agent" if args.is_empty() => Action::Agent(None),
+        "agent" => Action::Agent(Some(args.to_owned())),
         "config" => {
             let (key, value) = args
                 .split_once(char::is_whitespace)
@@ -115,6 +120,16 @@ pub fn expand(template: &str, args: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_takes_an_optional_name() {
+        assert_eq!(parse("/agent", None), Action::Agent(None));
+        assert_eq!(
+            parse("/agent planner", None),
+            Action::Agent(Some("planner".into()))
+        );
+        assert_eq!(parse("/agent off", None), Action::Agent(Some("off".into())));
+    }
 
     #[test]
     fn config_takes_an_optional_key_and_value() {

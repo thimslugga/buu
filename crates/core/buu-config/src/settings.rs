@@ -4,10 +4,12 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+use serde::Serialize;
+
 use crate::config::Config;
 
 /// Where the value of a key comes from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Source {
     Default,
     File,
@@ -29,7 +31,7 @@ impl Source {
 }
 
 /// What the user can enter for a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Kind {
     Bool,
     OneOf(&'static [&'static str]),
@@ -42,7 +44,7 @@ pub const EFFORTS: &[&str] = &[
 ];
 
 /// One row of the view.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Setting {
     pub key: &'static str,
     pub group: &'static str,

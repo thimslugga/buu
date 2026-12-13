@@ -93,11 +93,16 @@ In `buu-cli`:
 
   ```rust
   /// The driver options and what the UI shows for a profile. `None` is the config file alone.
-  fn load(cli: &Cli, agent: Option<&str>, approval: &Approval) -> Result<Loaded, String>;
+  fn load_agent(
+      cli: &Cli,
+      name: Option<&str>,
+      agents: Option<&Path>,
+      ask: &Approval,
+  ) -> Result<Loaded, String>;
   ```
 
-  The start calls it one time. It replaces the code that today returns an exit code
-  from the middle of `main`.
+  The start does not call it. `main.rs` starts as before, and `load_agent` is the
+  second path, for `/agent`. It builds the options with `driver_options`, as the start does.
 
 In `buu-agent`:
 
@@ -114,14 +119,19 @@ In `buu-agent`:
   pub fn spawn_with(driver: AgentDriver, loader: Loader) -> Service;
   ```
 
-- `AgentInfo` has what a front end shows. Its fields are the profile name, the description, the model, the theme, the sidebar flag, the MCP server names and the skill names.
+- `AgentInfo` has what a front end shows. The profile name and its description come first. The model, the theme, the sidebar flag, the MCP server names and the skill names follow. The last field holds the rows of `/config` for the new profile.
 
 - `Command` gets `SwitchAgent(Option<String>)`. The service calls the loader, then
   `AgentDriver::replace_options`, which is `rebuild` with the new options and the
   current session id.
 
-- `UiEvent` gets `AgentSwitched { info, changed }`. `changed` has one line for each
-  safety key with a new value.
+- `UiEvent` gets `AgentSwitched { info }`. The UI finds the safety keys that changed by
+  comparing the rows of `info` with its own rows.
+
+- `AgentDriver::replace_options` initializes the new agent and sets its system prompt
+  again. The SDK restores the saved system prompt of a session when the plugins start,
+  so without this a switch kept the old instructions. `rebuild` now does this for
+  `/model`, `/config` and `/resume` as well.
 
 In `buu-tui`:
 
@@ -129,9 +139,8 @@ In `buu-tui`:
 - The list reads the profile names with `buu_config::config::agent_names` and the
   descriptions from the files.
 - `apply_event` updates the model, the theme, the sidebar and the lists from
-  `AgentSwitched`. It also builds the rows of `/config` again with
-  `settings::describe` ([RFC-0003](0003-config-command.md), done), because the source of
-  each value changes with the profile.
+  `AgentSwitched`. The rows of `/config` come from `info`, because the source of each
+  value changes with the profile ([RFC-0003](0003-config-command.md), done).
 
 ### Tasks for the worker
 
@@ -161,7 +170,7 @@ Tests in `buu-agent`, with a scripted model and a loader that the test writes:
   and the instructions of the new options.
 - The conversation after the switch has the prompt from before the switch.
 - A loader that returns an error leads to a notice, and a later prompt runs on the old agent.
-- With a change of `approval` in the options, `changed` has the line for it.
+- The new system prompt, not the saved one, reaches the model after the switch.
 - With sessions off, the service refuses the switch.
 
 Tests in `buu-cli`, with a temporary agents directory:

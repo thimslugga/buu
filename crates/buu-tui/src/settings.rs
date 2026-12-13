@@ -31,8 +31,31 @@ pub struct ConfigState {
     pub overlay: Option<Overlay>,
     /// A list of the allowed values of one key, over the `/config` list.
     pub choice: Option<(String, Overlay)>,
+    /// The agent profile in use.
+    pub agent: Option<String>,
+    /// The `/agent` list, when it is open.
+    pub agents: Option<Overlay>,
     /// The model picker was opened from the `/config` list.
     pub model_from_config: bool,
+}
+
+impl ConfigState {
+    /// The state at the start: the rows, the file, whether sessions are off, and the
+    /// agent profile in use.
+    pub fn new(
+        rows: Vec<Setting>,
+        path: Option<PathBuf>,
+        ephemeral: bool,
+        agent: Option<String>,
+    ) -> Self {
+        Self {
+            rows,
+            path,
+            ephemeral,
+            agent,
+            ..Self::default()
+        }
+    }
 }
 
 /// The rows of the `/config` list.
@@ -87,7 +110,7 @@ impl App {
         self.config.overlay = Some(Overlay::new(TITLE, rows, "model"));
     }
 
-    fn refresh_config(&mut self) {
+    pub(crate) fn refresh_config(&mut self) {
         let rows = overlay_rows(&self.config.rows);
         if let Some(o) = &mut self.config.overlay {
             o.set_rows(rows);
