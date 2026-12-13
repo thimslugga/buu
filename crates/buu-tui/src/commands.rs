@@ -138,10 +138,13 @@ mod tests {
             value: v.map(Into::into),
         };
         assert_eq!(parse("/config", None), cfg(None, None));
-        assert_eq!(parse("/config effort", None), cfg(Some("effort"), None));
         assert_eq!(
-            parse("/config effort high", None),
-            cfg(Some("effort"), Some("high"))
+            parse("/config model_effort", None),
+            cfg(Some("model_effort"), None)
+        );
+        assert_eq!(
+            parse("/config model_effort high", None),
+            cfg(Some("model_effort"), Some("high"))
         );
         assert_eq!(
             parse("/config model a/b c", None),

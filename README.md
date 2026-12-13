@@ -68,7 +68,7 @@ none set, `buu` uses Anthropic when `ANTHROPIC_API_KEY` is set, and otherwise
 the harness default (Bedrock).
 
 The reasoning effort is `--model-effort`, then `BUU_HARNESS_MODEL_EFFORT_LEVEL`, then
-`effort` in the config file. The levels are `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and
+`model_effort` in the config file. The levels are `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and
 `max`. The default is `auto`, the level the model's vendor uses. buu stops at start-up
 when the provider doesn't support the level.
 
@@ -127,6 +127,14 @@ The frame of the input box names the project, the git branch, the model and the
 session. A sidebar shows context use, output speed, cache hits, MCP servers and skills.
 It needs a terminal at least 90 columns wide, and `/sidebar` hides or shows it.
 
+Type `@` at the start of a word to list the files of the project. The files that git
+tracks and the new files that git does not ignore show, or, outside a repository, the
+files to a depth of four. A path that `protect` covers does not show. Type part of a
+name, move with Up and Down, and press Tab or Enter to put the path in the prompt. A
+directory shows its content. Esc closes the list and keeps the text. The model gets the
+prompt as you typed it, and a rule in its instructions says to read the file that an
+`@` path names. A path with a space goes in as `@"my notes/plan.md"`.
+
 `/theme` lists the themes and `/theme <name>` sets one: `default`, `catppuccin-latte`,
 `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` or `tokyo-night`.
 `default` uses the 16 colours of the terminal. The others need 24-bit colour.
@@ -141,12 +149,12 @@ model by its name.
 `/config` lists the configuration keys, each with its value and where the value comes
 from: the built-in default, the config file or the agent profile. A command-line option
 or an environment variable can set it too. Move with the arrow keys, type to filter, and press Enter to change a key. A
-toggle switches, `effort` and `theme` open a list of values, and `model` opens the model
+toggle switches, `model_effort` and `theme` open a list of values, and `model` opens the model
 list. `/config <key>` shows one key and its allowed values, and `/config <key> <value>`
-changes it. The keys you can change are `model`, `effort`, `theme`, `sidebar`,
+changes it. The keys you can change are `model`, `model_effort`, `theme`, `sidebar`,
 `subagent`, `monty` and `todos`. The other keys are view only. A change applies to the
 session and is saved to the config file, with its comments kept. With `--ephemeral-session`,
-a change to `model`, `effort`, `subagent`, `monty` or `todos` is saved and applies at the
+a change to `model`, `model_effort`, `subagent`, `monty` or `todos` is saved and applies at the
 next start. A key that a profile or an option also sets keeps that value at the next
 start, and the notice says so.
 
@@ -167,7 +175,7 @@ secrets do not belong here):
 
 ```toml
 model = "anthropic/claude-opus-5-5"
-effort = "auto"                                    # reasoning effort, see Usage
+model_effort = "auto"                              # reasoning effort, see Usage
 instructions = "Extra text added to the system prompt."
 theme = "catppuccin-mocha"                         # interactive UI colours, see /theme
 sidebar = true                                     # false hides the sidebar
@@ -215,7 +223,7 @@ example, `~/.config/buu/agents/planner.toml`:
 ```toml
 description = "Plans the work and changes no file"
 model = "anthropic/claude-opus-5-5"
-effort = "high"
+model_effort = "high"
 builtin_tools = ["read", "shell"]
 instructions = """
 You plan work and do not carry it out. Read the code, then answer with a numbered plan

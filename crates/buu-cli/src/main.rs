@@ -114,6 +114,11 @@ async fn run(cli: Cli) -> i32 {
                 agent: cli.agent.clone(),
                 config_path: config_file(&cli),
                 ephemeral_session: cli.ephemeral_session,
+                protect: buu_agent::protect::Protect::new(
+                    cfg.protect.clone(),
+                    std::env::current_dir().unwrap_or_default(),
+                    std::env::var_os("HOME").map(PathBuf::from),
+                ),
             };
             match buu_tui::run(svc, appr_rx, opts).await {
                 Ok(()) => exit::OK,
@@ -171,7 +176,7 @@ fn driver_options(
     let skill_dirs = config::skill_dirs(skill_dirs, config::user_skills_dir(), &cwd);
     Ok(DriverOptions {
         model,
-        effort: cli.model_effort.clone().or(cfg.effort.clone()),
+        effort: cli.model_effort.clone().or(cfg.model_effort.clone()),
         sessions: !cli.ephemeral_session,
         session_id: Some(session_id),
         mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
@@ -298,7 +303,7 @@ fn settings_rows(
         } else {
             "BUU_HARNESS_MODEL_EFFORT_LEVEL"
         };
-        flags.push(("effort", effort.clone(), label.to_owned()));
+        flags.push(("model_effort", effort.clone(), label.to_owned()));
     }
     buu_config::settings::describe(
         file.as_ref(),
@@ -552,12 +557,12 @@ mod tests {
         std::fs::create_dir_all(dir.join("agents")).unwrap();
         std::fs::write(
             dir.join("config.toml"),
-            "model = \"file/m\"\neffort = \"low\"\nsidebar = false\n",
+            "model = \"file/m\"\nmodel_effort = \"low\"\nsidebar = false\n",
         )
         .unwrap();
         std::fs::write(
             dir.join("agents/p.toml"),
-            "description = \"Plans\"\neffort = \"high\"\nmodel = \"profile/m\"\n",
+            "description = \"Plans\"\nmodel_effort = \"high\"\nmodel = \"profile/m\"\n",
         )
         .unwrap();
         let file = dir.join("config.toml");
@@ -580,7 +585,7 @@ mod tests {
         assert_eq!(with.info.name.as_deref(), Some("p"));
         assert!(!with.info.sidebar);
         assert_eq!(
-            row(&with, "effort").source,
+            row(&with, "model_effort").source,
             buu_config::settings::Source::Profile("p".into())
         );
         let none = load_agent(&cli, None, Some(&agents), &Approval::Deny).unwrap();

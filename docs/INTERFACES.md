@@ -139,7 +139,7 @@ keys.
 | Key               | Type             | Default                              |
 | ----------------- | ---------------- | ------------------------------------ |
 | `model`           | string           | See "Environment variables"          |
-| `effort`          | string           | `auto`                               |
+| `model_effort`    | string           | `auto`                               |
 | `instructions`    | string           | none                                 |
 | `approval`        | `ask` or `off`   | `ask`                                |
 | `builtin_tools`   | list of strings  | `read`, `write`, `edit` and `shell`  |

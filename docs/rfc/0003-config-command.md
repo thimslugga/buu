@@ -29,9 +29,9 @@ This is the first time that buu writes its configuration file. The change adds a
 
 A value in the configuration of buu comes from one of these places: the default, `config.toml`, an agent
 profile, a command-line option, or an environment variable. Today the user cannot see
-which place set a value. An example: `effort = "high"` is in `config.toml`, the user
-starts `buu --agent planner`, and the profile sets `effort = "low"`. The UI does not
-show that the effort is `low`, or why.
+which place set a value. An example: `model_effort = "high"` is in `config.toml`, the user
+starts `buu --agent planner`, and the profile sets `model_effort = "low"`. The UI does not
+show that the model effort is `low`, or why.
 
 To change a key, the user edits `config.toml` by hand and starts buu again.
 `/theme`, `/sidebar` and `/model` change the running session only, and the change is
@@ -42,7 +42,7 @@ lost at exit.
 Goals:
 
 - `/config` shows each key, its value and its source.
-- The user changes `model`, `effort`, `theme`, `sidebar`, `subagent`, `monty` and
+- The user changes `model`, `model_effort`, `theme`, `sidebar`, `subagent`, `monty` and
   `todos` from the UI.
 - A change applies to the session at once and is saved for the next start.
 - A save does not remove the comments or the layout of `config.toml`.
@@ -74,7 +74,7 @@ Non-goals:
 │                                                             │
 │ model                                                       │
 │   model          anthropic/claude-opus-5-5    --model       │
-│   effort         low                          profile       │
+│   model_effort   low                          profile       │
 │ interface                                                   │
 │   theme          catppuccin-mocha             config file   │
 │   sidebar        true                         default       │
@@ -98,22 +98,22 @@ The overlay works this way:
    that set the value, such as `--model` or `BUU_HARNESS_MODEL_EFFORT_LEVEL`.
 3. The view-only keys are dim, and the cursor skips them.
 4. Enter on `sidebar`, `subagent`, `monty` or `todos` switches the value.
-5. Enter on `effort` or `theme` opens a second list with the allowed values. Enter
+5. Enter on `model_effort` or `theme` opens a second list with the allowed values. Enter
    there selects one, and Esc goes back.
 6. Enter on `model` opens the model picker of RFC-0001.
 7. Typing filters the rows by key. Esc and Ctrl-C close the overlay.
 
 The user can change these keys:
 
-| Key        | Allowed values                                                         | How it applies |
-| ---------- | ---------------------------------------------------------------------- | -------------- |
-| `model`    | A `provider/name` string                                               | Agent rebuild  |
-| `effort`   | `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`      | Agent rebuild  |
-| `subagent` | `true`, `false`, `on`, `off`                                           | Agent rebuild  |
-| `monty`    | `true`, `false`, `on`, `off`                                           | Agent rebuild  |
-| `todos`    | `true`, `false`, `on`, `off`                                           | Agent rebuild  |
-| `theme`    | The names that `/theme` lists                                          | At once        |
-| `sidebar`  | `true`, `false`, `on`, `off`                                           | At once        |
+| Key            | Allowed values                                                    | How it applies |
+| -------------- | ----------------------------------------------------------------- | -------------- |
+| `model`        | A `provider/name` string                                          | Agent rebuild  |
+| `model_effort` | `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | Agent rebuild  |
+| `subagent`     | `true`, `false`, `on`, `off`                                      | Agent rebuild  |
+| `monty`        | `true`, `false`, `on`, `off`                                      | Agent rebuild  |
+| `todos`        | `true`, `false`, `on`, `off`                                      | Agent rebuild  |
+| `theme`        | The names that `/theme` lists                                     | At once        |
+| `sidebar`      | `true`, `false`, `on`, `off`                                      | At once        |
 
 Rules for a change:
 
@@ -132,17 +132,17 @@ Rules for a change:
 Notices after a change:
 
 ```text
-effort: high (saved to ~/.config/buu/config.toml)
-effort: high (saved, but the profile "planner" sets effort and overrides the file)
-effort: high (saved, applies at the next start)
-effort: high (not saved: permission denied)
+model_effort: high (saved to ~/.config/buu/config.toml)
+model_effort: high (saved, but the profile "planner" sets model_effort and overrides the file)
+model_effort: high (saved, applies at the next start)
+model_effort: high (not saved: permission denied)
 ```
 
 Notices for a rejected input:
 
 ```text
-unknown key: speed (keys: model, effort, theme, sidebar, subagent, monty, todos)
-effort cannot be "fast" (values: auto, off, minimal, low, medium, high, xhigh, max)
+unknown key: speed (keys: model, model_effort, theme, sidebar, subagent, monty, todos)
+model_effort cannot be "fast" (values: auto, off, minimal, low, medium, high, xhigh, max)
 protect is view only here: edit ~/.config/buu/config.toml
 ```
 
@@ -208,7 +208,7 @@ because only `buu-tui` knows the theme names, and the UI checks the name.
 In `buu-agent`:
 
 - `Command` gets `Set { key: String, value: String }`. The service calls the new
-  `AgentDriver::set`, which handles `model`, `effort`, `subagent`, `monty` and `todos`
+  `AgentDriver::set`, which handles `model`, `model_effort`, `subagent`, `monty` and `todos`
   through the private `rebuild`.
 - `UiEvent` gets `Setting { key, value }`. The service sends it after a rebuild that
   worked. After a failed rebuild it sends a notice with the error, and the old agent
@@ -278,7 +278,7 @@ Unit tests in `buu-config/src/settings.rs`:
   The other lines are the same byte for byte.
 - `save` adds a key that the file does not have, and creates a file and a directory
   that do not exist.
-- `save` rejects `speed`, `effort = "fast"`, `sidebar = "maybe"` and the view-only
+- `save` rejects `speed`, `model_effort = "fast"`, `sidebar = "maybe"` and the view-only
   key `protect`. The file does not change.
 - `save` on a file with a TOML error returns the error, and the file does not change.
 - `save` through a symbolic link changes the target, and the link remains a link.
@@ -293,16 +293,16 @@ Tests in `buu-agent`, with the scripted model:
 
 Tests in `buu-tui`, with `TestBackend`:
 
-- `/config`, `/config effort` and `/config effort high` parse to `Action::Config` with
+- `/config`, `/config model_effort` and `/config model_effort high` parse to `Action::Config` with
   the right parts.
 - The drawn overlay has the groups, a value, a source and the path of the configuration file.
 - The cursor skips a view-only row.
 - Enter on `sidebar` hides the sidebar and writes `sidebar = false` to a file in a
   temporary directory.
-- Enter on `effort` opens the list of the eight levels.
-- `/config effort` prints the value, the source and the allowed values.
+- Enter on `model_effort` opens the list of the eight levels.
+- `/config model_effort` prints the value, the source and the allowed values.
 - `/config protect .env` prints the view-only notice and does not write the file.
-- After `UiEvent::Setting` for `effort`, the file has the new value. With the
+- After `UiEvent::Setting` for `model_effort`, the file has the new value. With the
   `--ephemeral-session` flag set, the UI saves and sends no `Command::Set`.
 
 ## Impact and migration

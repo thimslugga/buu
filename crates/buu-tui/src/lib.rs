@@ -12,6 +12,7 @@
 
 pub mod agents;
 pub mod commands;
+pub mod complete;
 pub mod highlight;
 pub mod markdown;
 pub mod num;
@@ -173,6 +174,8 @@ pub struct App {
     pub catalog: Vec<ProviderModels>,
     /// The `/models` picker, when it is open.
     pub picker: Option<Overlay>,
+    /// The popup of file paths after `@`, and the paths behind it.
+    pub complete: complete::State,
     /// The `/config` list and the settings behind it.
     pub config: settings::ConfigState,
     /// The task of the last live lookup of the models.
@@ -213,6 +216,7 @@ impl App {
             branch: None,
             catalog: Vec::new(),
             picker: None,
+            complete: complete::State::default(),
             config: settings::ConfigState::default(),
             lookup: None,
             run_started: None,
@@ -491,6 +495,16 @@ impl App {
         if let Some(outcome) = self.agents_key(key) {
             return outcome;
         }
+        if let Some(outcome) = self.completion_key(key) {
+            return outcome;
+        }
+        let outcome = self.edit_key(key);
+        self.refresh_completion();
+        outcome
+    }
+
+    /// A key for the input box and the conversation.
+    fn edit_key(&mut self, key: KeyEvent) -> KeyOutcome {
         if let Some(outcome) = self.config_key(key) {
             return outcome;
         }
@@ -878,6 +892,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         ));
     }
     // Over the conversation only: an approval prompt in the composer stays in view.
+    complete::draw(f, conv, app, t);
     if let Some(o) = &app.config.agents {
         o.draw(f, conv, t);
     }
@@ -1029,6 +1044,8 @@ pub struct Options {
     pub ephemeral_session: bool,
     /// The agent profile that the session started with.
     pub agent: Option<String>,
+    /// The paths that `@` does not list.
+    pub protect: buu_agent::protect::Protect,
 }
 
 /// Carries out what a submitted line asks for. `lookup` takes the answer of a model
@@ -1102,6 +1119,19 @@ fn act(
     }
 }
 
+/// Sends the command that a choice in a list stands for.
+fn forward(app: &mut App, svc: &Service, choice: KeyOutcome) {
+    let command = match choice {
+        KeyOutcome::SwitchModel(m) => Some(Command::SwitchModel(m)),
+        KeyOutcome::SwitchAgent(a) => Some(Command::SwitchAgent(a)),
+        KeyOutcome::Change { key, value } => app.change(&key, &value),
+        _ => None,
+    };
+    if let Some(command) = command {
+        let _ = svc.commands.send(command);
+    }
+}
+
 /// Runs the interactive UI until the user quits.
 ///
 /// # Errors
@@ -1136,6 +1166,7 @@ pub async fn run(
         config_path,
         ephemeral_session,
         agent,
+        protect,
     } = opts;
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut app = App::new(model, session);
@@ -1154,6 +1185,7 @@ pub async fn run(
     for note in notices {
         app.notice(note);
     }
+    let (index_tx, mut index_rx) = mpsc::unbounded_channel();
     let mut keys = EventStream::new();
     let mut pending_reply: Option<tokio::sync::oneshot::Sender<bool>> = None;
     // Drives the working animation and the elapsed times. It fires only during a run.
@@ -1166,6 +1198,12 @@ pub async fn run(
     }
 
     while !app.quit {
+        if app.complete.take_wanted() {
+            let (dir, protect, tx) = (cwd.clone(), protect.clone(), index_tx.clone());
+            tokio::task::spawn_blocking(move || {
+                let _ = tx.send(complete::scan(&dir, &protect));
+            });
+        }
         terminal.draw(|f| draw(f, &app))?;
         tokio::select! {
             Some(Ok(ev)) = keys.next() => {
@@ -1178,21 +1216,11 @@ pub async fn run(
                         app.approval = None;
                         if let Some(r) = pending_reply.take() { let _ = r.send(yes); }
                     }
-                    KeyOutcome::SwitchModel(m) => {
-                        let _ = svc.commands.send(Command::SwitchModel(m));
-                    }
-                    KeyOutcome::SwitchAgent(a) => {
-                        let _ = svc.commands.send(Command::SwitchAgent(a));
-                    }
-                    KeyOutcome::Change { key, value } => {
-                        if let Some(command) = app.change(&key, &value) {
-                            let _ = svc.commands.send(command);
-                        }
-                    }
                     KeyOutcome::Submit(line) => {
                         let action = commands::parse(&line, prompts_dir.as_deref());
                         act(&mut app, &svc, action, &session_root, &lookup_tx);
                     }
+                    choice => forward(&mut app, &svc, choice),
                 }
             }
             Some(ev) = svc.events.recv() => {
@@ -1203,6 +1231,7 @@ pub async fn run(
                 app.apply_event(ev);
             }
             Some(catalog) = lookup_rx.recv() => app.set_catalog(catalog),
+            Some(files) = index_rx.recv() => app.set_index(files),
             Some(req) = approvals.recv(), if app.approval.is_none() => {
                 pending_reply = Some(req.reply);
                 app.approval = Some(req.prompt);

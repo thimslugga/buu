@@ -933,7 +933,11 @@ async fn a_set_command_rebuilds_the_agent_and_reports_the_setting() {
 async fn a_set_command_that_fails_keeps_the_old_agent() {
     let model = Arc::new(MockModel::from_turns([MockTurn::text("still here")]));
     let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
-    for (key, value) in [("model", "nope/x"), ("protect", ".env"), ("effort", "fast")] {
+    for (key, value) in [
+        ("model", "nope/x"),
+        ("protect", ".env"),
+        ("model_effort", "fast"),
+    ] {
         svc.commands
             .send(Command::Set {
                 key: key.into(),

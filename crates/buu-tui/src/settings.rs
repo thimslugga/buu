@@ -16,7 +16,7 @@ pub const TITLE: &str = "config";
 const VALUE_W: usize = 30;
 
 /// The keys that need a new agent, which `Command::Set` carries out.
-const REBUILD: &[&str] = &["model", "effort", "subagent", "monty", "todos"];
+const REBUILD: &[&str] = &["model", "model_effort", "subagent", "monty", "todos"];
 
 /// What the UI knows about the configuration.
 #[derive(Default)]
@@ -402,7 +402,7 @@ mod tests {
         app.on_key(key(KeyCode::Down));
         assert_eq!(
             app.config.overlay.as_ref().unwrap().cursor(),
-            Some("effort")
+            Some("model_effort")
         );
         assert_eq!(app.on_key(key(KeyCode::Enter)), KeyOutcome::None);
         let shown = screen(&app);
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(
             app.on_key(key(KeyCode::Enter)),
             KeyOutcome::Change {
-                key: "effort".into(),
+                key: "model_effort".into(),
                 value: "off".into()
             }
         );
@@ -428,25 +428,25 @@ mod tests {
     #[test]
     fn a_rebuild_key_goes_to_the_agent_and_is_saved_when_it_is_applied() {
         let dir = tempfile::tempdir().unwrap();
-        let mut app = app(&dir, "effort = \"low\"\n", &[]);
-        let command = app.change("effort", "high");
+        let mut app = app(&dir, "model_effort = \"low\"\n", &[]);
+        let command = app.change("model_effort", "high");
         assert_eq!(
             command,
             Some(Command::Set {
-                key: "effort".into(),
+                key: "model_effort".into(),
                 value: "high".into()
             })
         );
         assert_eq!(
             file(&dir),
-            "effort = \"low\"\n",
+            "model_effort = \"low\"\n",
             "not saved before it works"
         );
         app.apply_event(UiEvent::Setting {
-            key: "effort".into(),
+            key: "model_effort".into(),
             value: "high".into(),
         });
-        assert_eq!(file(&dir), "effort = \"high\"\n");
+        assert_eq!(file(&dir), "model_effort = \"high\"\n");
         app.apply_event(UiEvent::Setting {
             key: "model".into(),
             value: "a/b".into(),
@@ -467,9 +467,13 @@ mod tests {
     #[test]
     fn a_flag_that_overrides_the_file_is_named_in_the_notice() {
         let dir = tempfile::tempdir().unwrap();
-        let flags = [("effort", "low".to_owned(), "--model-effort".to_owned())];
+        let flags = [(
+            "model_effort",
+            "low".to_owned(),
+            "--model-effort".to_owned(),
+        )];
         let mut app = app(&dir, "", &flags);
-        app.setting_applied("effort", "high");
+        app.setting_applied("model_effort", "high");
         assert!(last_notice(&app).contains("--model-effort overrides the file"));
     }
 
@@ -480,7 +484,7 @@ mod tests {
         for (k, v, want) in [
             ("protect", ".env", "view only here: edit"),
             ("speed", "1", "unknown key: speed"),
-            ("effort", "fast", "cannot be \"fast\""),
+            ("model_effort", "fast", "cannot be \"fast\""),
             ("theme", "nope", "theme cannot be \"nope\""),
         ] {
             assert_eq!(app.change(k, v), None, "{k}");
@@ -496,11 +500,11 @@ mod tests {
     #[test]
     fn config_with_a_key_shows_its_value_source_and_choices() {
         let dir = tempfile::tempdir().unwrap();
-        let mut app = app(&dir, "effort = \"high\"\n", &[]);
-        app.describe_key("effort");
+        let mut app = app(&dir, "model_effort = \"high\"\n", &[]);
+        app.describe_key("model_effort");
         let n = last_notice(&app);
         assert!(
-            n.contains("effort: high (config file)") && n.contains("values: auto, off"),
+            n.contains("model_effort: high (config file)") && n.contains("values: auto, off"),
             "{n}"
         );
         app.describe_key("protect");

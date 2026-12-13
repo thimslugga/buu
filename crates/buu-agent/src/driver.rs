@@ -43,6 +43,7 @@ Rules:
 - File tools take absolute paths. Resolve relative paths against the working directory below.
 - Read a file before you edit it.
 - Prefer edit over write for existing files.
+- A word that starts with @ is a path in the working directory. To get its content, read the file.
 - Be concise. Show file paths plainly.
 - Run the project's tests or build after a change when it is cheap to do so.";
 
@@ -79,6 +80,10 @@ fn base_prompt(on: &[&str]) -> String {
         (
             has("edit") && has("write"),
             "Prefer edit over write for existing files.",
+        ),
+        (
+            has("read"),
+            "A word that starts with @ is a path in the working directory. To get its content, read the file.",
         ),
         (true, "Be concise. Show file paths plainly."),
         (
@@ -776,7 +781,7 @@ impl AgentDriver {
         .await
     }
 
-    /// Changes one setting of the running agent: `model`, `effort`, `subagent`, `monty`
+    /// Changes one setting of the running agent: `model`, `model_effort`, `subagent`, `monty`
     /// or `todos`. The agent is built again, and the conversation carries over when
     /// sessions are on. A failed build leaves the old agent and the old setting.
     ///
@@ -790,7 +795,7 @@ impl AgentDriver {
         let on = matches!(value.as_str(), "true" | "on");
         match key {
             "model" => return self.switch_model(value).await,
-            "effort" => self.rebuild(|o| o.effort = Some(value)).await,
+            "model_effort" => self.rebuild(|o| o.effort = Some(value)).await,
             "subagent" => self.rebuild(|o| o.subagent = on).await,
             "monty" => self.rebuild(|o| o.monty = on).await,
             "todos" => self.rebuild(|o| o.todos = on).await,

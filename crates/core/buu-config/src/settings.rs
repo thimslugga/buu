@@ -38,7 +38,7 @@ pub enum Kind {
     Text,
 }
 
-/// The levels of `effort`.
+/// The levels of `model_effort`.
 pub const EFFORTS: &[&str] = &[
     "auto", "off", "minimal", "low", "medium", "high", "xhigh", "max",
 ];
@@ -79,7 +79,7 @@ const fn key(
 /// Each key of `Config`, in the order of the view.
 const KEYS: &[Key] = &[
     key("model", "model", Some(Kind::Text), ""),
-    key("effort", "model", Some(Kind::OneOf(EFFORTS)), "auto"),
+    key("model_effort", "model", Some(Kind::OneOf(EFFORTS)), "auto"),
     key("theme", "interface", Some(Kind::Text), "default"),
     key("sidebar", "interface", Some(Kind::Bool), "true"),
     key("subagent", "tools", Some(Kind::Bool), "true"),
@@ -260,7 +260,7 @@ mod tests {
         // This fails to compile when a field is added, so the table cannot fall behind.
         let Config {
             model: _,
-            effort: _,
+            model_effort: _,
             mcp_servers: _,
             skills: _,
             approval: _,
@@ -296,15 +296,18 @@ mod tests {
 
     #[test]
     fn describe_orders_the_sources() {
-        let file = table("effort = \"high\"\ntheme = \"tokyo-night\"\ntodos = false\n");
-        let profile = table("effort = \"low\"\nprotect = [\".env\", \".git\"]\n");
+        let file = table("model_effort = \"high\"\ntheme = \"tokyo-night\"\ntodos = false\n");
+        let profile = table("model_effort = \"low\"\nprotect = [\".env\", \".git\"]\n");
         let flags = [("model", "a/b".to_owned(), "--model".to_owned())];
         let rows = describe(Some(&file), Some(("planner", &profile)), &flags);
         let row = |k: &str| rows.iter().find(|r| r.key == k).unwrap();
         assert_eq!(row("model").source, Source::Flag("--model".into()));
         assert_eq!(row("model").value, "a/b");
-        assert_eq!(row("effort").source, Source::Profile("planner".into()));
-        assert_eq!(row("effort").value, "low");
+        assert_eq!(
+            row("model_effort").source,
+            Source::Profile("planner".into())
+        );
+        assert_eq!(row("model_effort").value, "low");
         assert_eq!(row("theme").source, Source::File);
         assert_eq!(row("todos").value, "false");
         assert_eq!(row("sidebar").source, Source::Default);
@@ -317,13 +320,14 @@ mod tests {
     fn save_changes_one_line_and_keeps_the_rest() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        let before = "# my settings\n\nmodel = \"a/b\" # the model\neffort = \"low\"\n\n[x]\n";
+        let before =
+            "# my settings\n\nmodel = \"a/b\" # the model\nmodel_effort = \"low\"\n\n[x]\n";
         std::fs::write(&path, before.replace("\n\n[x]\n", "\n")).unwrap();
-        save(&path, "effort", "high").unwrap();
+        save(&path, "model_effort", "high").unwrap();
         let after = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             after,
-            "# my settings\n\nmodel = \"a/b\" # the model\neffort = \"high\"\n"
+            "# my settings\n\nmodel = \"a/b\" # the model\nmodel_effort = \"high\"\n"
         );
         save(&path, "model", "c/d").unwrap();
         let after = std::fs::read_to_string(&path).unwrap();
@@ -347,10 +351,10 @@ mod tests {
     fn save_rejects_bad_input_and_leaves_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, "effort = \"low\"\n").unwrap();
+        std::fs::write(&path, "model_effort = \"low\"\n").unwrap();
         for (k, v) in [
             ("speed", "1"),
-            ("effort", "fast"),
+            ("model_effort", "fast"),
             ("sidebar", "maybe"),
             ("protect", ".env"),
             ("model", " "),
@@ -359,24 +363,24 @@ mod tests {
         }
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "effort = \"low\"\n"
+            "model_effort = \"low\"\n"
         );
         let err = check("protect", ".env").unwrap_err();
         assert!(err.contains("view only"), "{err}");
         let err = check("speed", "1").unwrap_err();
-        assert!(err.contains("model, effort"), "{err}");
+        assert!(err.contains("model, model_effort"), "{err}");
     }
 
     #[test]
     fn save_on_a_broken_file_returns_the_error_and_leaves_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, "effort = [broken\n").unwrap();
+        std::fs::write(&path, "model_model_effort = [broken\n").unwrap();
         let err = save(&path, "sidebar", "off").unwrap_err();
         assert!(err.contains("config.toml"), "{err}");
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "effort = [broken\n"
+            "model_model_effort = [broken\n"
         );
         // A key that Config does not know makes the result invalid too.
         std::fs::write(&path, "flavor = \"x\"\n").unwrap();
@@ -390,13 +394,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let real = dir.path().join("real.toml");
         let link = dir.path().join("config.toml");
-        std::fs::write(&real, "effort = \"low\"\n").unwrap();
+        std::fs::write(&real, "model_effort = \"low\"\n").unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        save(&link, "effort", "max").unwrap();
+        save(&link, "model_effort", "max").unwrap();
         assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
         assert_eq!(
             std::fs::read_to_string(&real).unwrap(),
-            "effort = \"max\"\n"
+            "model_effort = \"max\"\n"
         );
     }
 }

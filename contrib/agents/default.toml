@@ -3,7 +3,7 @@
 
 # The settings that buu starts with, written out. Copy it to begin a profile of your own.
 description = "General coding work with the default settings"
-effort = "auto"
+model_effort = "auto"
 approval = "ask"
 builtin_tools = ["read", "write", "edit", "shell"]
 subagent = true

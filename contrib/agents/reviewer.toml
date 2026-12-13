@@ -2,7 +2,7 @@
 # A key here replaces the same key of config.toml. No profile sets `model`, so yours stays.
 
 description = "Reviews a change and reports findings, and changes no file"
-effort = "high"
+model_effort = "high"
 builtin_tools = ["read", "shell"]
 todos = false
 instructions = """

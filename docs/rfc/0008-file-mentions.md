@@ -3,7 +3,7 @@ id: "0008"
 title: "complete file paths after an at sign in the input box"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -64,7 +64,9 @@ Non-goals:
 2. The text after `@` up to the cursor is the query. The popup lists the paths that
    contain the query, with no regard to case. A match in the file name comes before a
    match in a directory name, and a shorter path comes first.
-3. The popup shows at most eight rows, above the input box, with the number of matches.
+3. The popup shows at most eight rows, above the input box, over the bottom of the
+   conversation, with the number of matches in its frame. On a short terminal it shows
+   fewer rows, and below three rows high it does not draw.
 4. Up and Down move the selection. Tab or Enter replaces the query with the path and
    adds a space. Esc closes the popup and leaves the text as it is.
 5. A directory row ends with `/`. After the user accepts it, the popup shows the
@@ -77,7 +79,8 @@ The list of paths:
 - Inside a git repository, buu runs
   `git ls-files -z --cached --others --exclude-standard` in the working directory.
 - Outside a repository, or after a `git` failure, buu walks the working directory to a depth of four. It skips hidden directories, `target` and `node_modules`.
-- buu leaves out the paths that `protect` covers.
+- buu leaves out the paths that `protect` covers. The list of `protect` is the one that
+  the session started with, and `/agent` does not change it.
 - The list has at most 20,000 paths. buu builds it in a background task at the first
   `@`, and again at each later `@` that opens the popup.
 
@@ -92,10 +95,16 @@ The prompt goes out as typed, with the `@`. The system prompt gets one rule:
   /// The start of the word at the cursor and its text, for a word that starts with `trigger`.
   pub fn token_at(input: &str, cursor: usize, trigger: char) -> Option<(usize, &str)>;
 
-  /// The candidates that contain `query`, best first, at most `limit`.
-  pub fn rank<'a>(candidates: &'a [String], query: &str, limit: usize) -> Vec<&'a str>;
+  /// The paths of a project, with the directories between them and a lower-case copy.
+  pub struct Index {/* ... */}
 
-  pub struct Completion {
+  impl Index {
+      /// The paths that contain `query`, best first, at most `limit`, and the count of
+      /// all matches. The path that is the query is left out.
+      pub fn rank(&self, query: &str, limit: usize) -> (Vec<&str>, usize);
+  }
+
+  pub struct Popup {
       pub start: usize,
       pub matches: Vec<String>,
       pub selected: usize,
@@ -103,17 +112,21 @@ The prompt goes out as typed, with the `@`. The system prompt gets one rule:
   }
   ```
 
-- `App` gets `completion: Option<Completion>` and `files: Arc<Vec<String>>`. `on_key`
-  sends Up, Down, Tab, Enter and Esc to an open popup first.
+- `App` gets `complete: complete::State`, with the popup, the last `Arc<Index>`, and
+  the flags for a scan. `on_key` sends Up, Down, Tab, Enter and Esc to an open popup
+  first, and it updates the popup after each other key. Esc closes the popup for the
+  word until the word ends. The directories are derived from the file paths, so the
+  list has rows for them.
 
-- A new function builds the list of paths. `run` starts it on a task and takes the
-  result from a channel in the event loop, so that a large repository does not block
-  a key.
+- `complete::scan` builds the list of paths. `run` starts it with `spawn_blocking` and
+  takes the result from a channel in the event loop, so that a large repository does
+  not block a key.
 
-- `buu_tui::Options` gets a filter for protected paths. `buu-cli` builds it from
-  `buu_agent::protect`.
+- `buu_tui::Options` gets `protect: buu_agent::protect::Protect`, which `buu-cli` builds
+  from the `protect` key.
 
-- `SYSTEM_PROMPT` in `crates/buu-agent/src/driver.rs` gets the rule.
+- `SYSTEM_PROMPT` and `base_prompt` in `crates/buu-agent/src/driver.rs` get the rule.
+  The rule shows when the `read` tool is on.
 
 ### Tasks for the worker
 
@@ -164,7 +177,9 @@ Tests in `buu-tui`, with `TestBackend`:
 Measured:
 
 - `just bench-tui` gives the same time for typed text as the baseline in
-  `docs/PLAN.md`, within the spread of the runs.
+  `docs/PLAN.md`, within the spread of the runs. Done: the median was 0.20 ms against
+  0.4 ms. The run types no `@`, and the cost of the ranking on a list of 20,000 paths is
+  not measured.
 
 ## Impact and migration
 

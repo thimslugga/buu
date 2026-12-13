@@ -14,7 +14,7 @@ pub struct Config {
     pub model: Option<String>,
     /// Reasoning effort of the model: `auto` (default), `off`, `minimal`, `low`,
     /// `medium`, `high`, `xhigh` or `max`.
-    pub effort: Option<String>,
+    pub model_effort: Option<String>,
     /// JSON file listing MCP servers.
     pub mcp_servers: Option<PathBuf>,
     /// Extra skill directories.
@@ -264,11 +264,11 @@ mod tests {
     #[test]
     fn parses_all_fields() {
         let c = Config::parse(
-            "model = \"anthropic/x\"\neffort = \"high\"\nmcp_servers = \"/m.json\"\nskills = [\"/s\"]\napproval = \"off\"\ninstructions = \"hi\"\nprotect = [\".env\"]\n",
+            "model = \"anthropic/x\"\nmodel_effort = \"high\"\nmcp_servers = \"/m.json\"\nskills = [\"/s\"]\napproval = \"off\"\ninstructions = \"hi\"\nprotect = [\".env\"]\n",
         )
         .unwrap();
         assert_eq!(c.model.as_deref(), Some("anthropic/x"));
-        assert_eq!(c.effort.as_deref(), Some("high"));
+        assert_eq!(c.model_effort.as_deref(), Some("high"));
         assert_eq!(c.skills, [PathBuf::from("/s")]);
         assert_eq!(c.approval.as_deref(), Some("off"));
         assert_eq!(c.protect, [".env"]);
@@ -325,7 +325,7 @@ mod tests {
         std::fs::create_dir(&agents).unwrap();
         std::fs::write(
             &config,
-            "model = \"anthropic/base\"\neffort = \"low\"\nprotect = [\".env\"]\n",
+            "model = \"anthropic/base\"\nmodel_effort = \"low\"\nprotect = [\".env\"]\n",
         )
         .unwrap();
         std::fs::write(
@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(c.builtin_tools, Some(vec!["read".to_owned()]));
         assert_eq!(c.description.as_deref(), Some("Plans work"));
         // Keys the profile leaves out keep the value of the config file.
-        assert_eq!(c.effort.as_deref(), Some("low"));
+        assert_eq!(c.model_effort.as_deref(), Some("low"));
         assert_eq!(c.protect, [".env"]);
 
         // Without a profile the config file loads as before.
@@ -350,7 +350,7 @@ mod tests {
         // A profile works without a config file.
         let alone = Config::load_with_agent(None, Some(&agents), Some("planner")).unwrap();
         assert_eq!(alone.model.as_deref(), Some("anthropic/plan"));
-        assert_eq!(alone.effort, None);
+        assert_eq!(alone.model_effort, None);
     }
 
     #[test]

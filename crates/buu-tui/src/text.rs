@@ -30,6 +30,25 @@ pub fn clip(s: &str, max: usize) -> String {
     out
 }
 
+/// `s` cut to `max` columns, keeping the end. A cut string starts with `…`.
+pub fn clip_start(s: &str, max: usize) -> String {
+    if width(s) <= max {
+        return s.to_owned();
+    }
+    let mut tail: Vec<char> = Vec::new();
+    let mut w = 0;
+    for c in s.chars().rev() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw + 1 > max {
+            break;
+        }
+        tail.push(c);
+        w += cw;
+    }
+    tail.push('…');
+    tail.iter().rev().collect()
+}
+
 /// Tabs become four spaces: a terminal cell cannot hold a tab.
 pub fn untab(s: &str) -> String {
     s.replace('\t', "    ")
@@ -220,6 +239,14 @@ pub fn wrap_words(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn clip_start_keeps_the_end_of_a_path() {
+        assert_eq!(clip_start("src/ui/mod.rs", 20), "src/ui/mod.rs");
+        assert_eq!(clip_start("crates/buu-tui/src/num.rs", 12), "…/src/num.rs");
+        assert_eq!(clip_start("abc", 0), "…");
+    }
+
     use super::*;
 
     fn rows(lines: &[Line<'static>]) -> Vec<String> {

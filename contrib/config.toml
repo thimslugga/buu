@@ -1,0 +1,26 @@
+# ~/.config/buu/config.toml
+
+model = "anthropic/claude-opus-5-5"
+model_effort = "auto"                                    # reasoning effort, see Usage
+
+instructions = "Extra text added to the system prompt."
+
+theme = "catppuccin-mocha"                         # interactive UI colours, see /theme
+sidebar = true                                     # false hides the sidebar
+approval = "ask"                                   # or "off"
+
+builtin_tools = ["read", "write", "edit", "shell"] # leave a name out to remove that tool
+subagent = true                                    # false removes the subagent tool
+todos = true                                       # false removes todo_write
+monty = true                                       # false removes programmatic_tool_caller
+
+sandbox = false                                    # run shell commands in bubblewrap
+sandbox_offline = false                            # true cuts the network in the sandbox
+sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
+
+protect = [".env", ".env.prod", ".env.local", ".git", "~/.ssh", "~/.aws"]  # never read, written or edited
+
+# policy = "~/.config/buu/policy.cedar"              # Cedar policy for tool calls, see below
+# skills = ["~/.config/buu/skills"]
+# mcp_servers = "~/.config/buu/mcp.json"  # {"name": {...}} map
+

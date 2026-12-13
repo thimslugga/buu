@@ -2,7 +2,7 @@
 # A key here replaces the same key of config.toml. No profile sets `model`, so yours stays.
 
 description = "Carries out a plan, one step at a time"
-effort = "medium"
+model_effort = "medium"
 builtin_tools = ["read", "write", "edit", "shell"]
 instructions = """
 You carry out a plan that you are given. Do the steps in order, and keep a task list.
