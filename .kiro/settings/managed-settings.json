@@ -1,0 +1,21 @@
+{
+  "rules": [
+    {
+      "capability": "signin_method",
+      "match": ["*"],
+      "exclude": ["idc"],
+      "effect": "deny"
+    },
+    {
+      "capability": "shell",
+      "match": ["rm *", "sudo *"],
+      "effect": "deny"
+    }
+  ],
+  "settings": {
+    "idc_start_url": "https://my-org.awsapps.com/start",
+    "idc_region": "us-east-1",
+    "signin_help_url": "https://it.example.com/kiro-help"
+  }
+}
+

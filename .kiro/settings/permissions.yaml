@@ -1,0 +1,13 @@
+rules:
+  - capability: web_fetch
+    effect: allow
+    match:
+      - docs.aws.amazon.com
+  - capability: web_fetch
+    effect: ask
+    match:
+      - kiro.dev
+  - capability: web_fetch
+    effect: deny
+    match:
+      - aws.amazon.com
