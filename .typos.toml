@@ -1,5 +1,8 @@
 # typos: source code spell checker. Run: `typos`
 
+[default]
+check-filename = true
+
 [default.extend-words]
 # Deliberate misspelling in the TUI editing test (crates/buu-tui/src/lib.rs).
 helo = "helo"
@@ -9,10 +12,26 @@ hel = "hel"
 ratatui = "ratatui"
 
 [files]
+ignore-hidden = false
 extend-exclude = [
+    ".git/",
+    "bin/",
+    "build/",
+    "target/",
+    "dist/",
+    "venv/",
+    ".venv/",
+    "node_modules/",
     "LICENSE",
+    # Package lock files contain hashes and encoded data
+    "mise.lock",
     "Cargo.lock",
+    "package-lock.json",
+    "bun.lock",
+    "uv.lock",
     "deny.toml",
+    # Generated schema files
+    "docs/schema/",
     # Web clippings: someone else's text.
     "docs/references/",
 ]

@@ -1,0 +1,24 @@
+# Strands types stay in buu-agent. A front end and buu-config use `UiEvent` and the
+# other types of buu-agent. buu-cli and buu-acp have strands as a dev-dependency for
+# the scripted model of their tests, and deny.toml cannot tell that from a normal
+# dependency. This rule covers the code that is not a test.
+id: no-strands-in-front-end
+language: Rust
+severity: error
+message: Only buu-agent names a Strands type. Use `UiEvent` or another type of buu-agent.
+note: A `#[cfg(test)]` module can use `strands::testing::MockModel`.
+files:
+  - crates/buu-tui/src/**/*.rs
+  - crates/buu-cli/src/**/*.rs
+  - crates/extend/buu-acp/src/**/*.rs
+  - crates/core/buu-config/src/**/*.rs
+rule:
+  kind: identifier
+  regex: ^strands(_harness)?$
+  not:
+    inside:
+      stopBy: end
+      kind: mod_item
+      follows:
+        kind: attribute_item
+        regex: cfg\(test\)

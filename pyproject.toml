@@ -1,0 +1,101 @@
+# Lint, format and type-check rules for the Python scripts that maintain this project,
+# after the Google Python Style Guide (https://google.github.io/styleguide/pyguide.html):
+# `scripts/*.py` and the test fixtures in `crates/*/tests/fixtures`.
+#
+#   just lint-py     ruff check and ty check
+#   just fmt-py      ruff format
+#   just fmt-check   includes ruff format --check
+#
+# buu is a Rust project, and nothing builds or publishes a Python package. The
+# [project] table exists only to give uv the Python version. A script that needs a
+# package from PyPI gets it through uv, and not through pip: add the package to the
+# `dev` group, run `uv lock`, and commit uv.lock. `uv sync` installs the group into
+# .venv, where ty finds it. mise.toml pins the versions of ruff, ty and uv.
+
+[project]
+name = "buu-scripts"
+version = "0.0.0"
+requires-python = ">=3.12"
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    # scripts/github_helpers.py
+    "requests>=2.32",
+]
+
+[tool.ruff]
+# Ruff also takes Markdown files by default. rumdl formats the code blocks of those.
+include = ["*.py"]
+line-length = 100
+# The Python version in mise.toml.
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "N",        # pep8-naming
+    "I",        # isort
+    "B",        # bugbear
+    "Q",        # flake8-quotes (formatter-conflicting codes ignored below)
+    "C4",       # comprehensions
+    "FA",       # future annotations
+    "DTZ",      # naive datetimes
+    "LOG",      # flake8-logging
+    "G",        # logging format (G004: no f-strings in logs)
+    "EM",       # exception messages
+    "S",        # bandit
+    "UP",       # pyupgrade
+    "SIM",      # simplify
+    "PTH",      # pathlib
+    "RET",      # returns
+    "ARG",      # unused arguments
+    "D",        # pydocstyle, with the Google convention below
+    "TID",      # tidy imports
+    "PGH",      # pygrep hooks (blanket noqa / type: ignore)
+    "RUF",      # ruff-specific
+    "C90",      # mccabe
+    "PL",       # pylint
+    "EXE",      # executable/shebang
+    "T20",      # print / breakpoint
+    "BLE",      # blind except
+    "TRY",      # exception anti-patterns
+    "ERA",      # commented-out code
+    "PERF",     # performance anti-patterns
+]
+ignore = [
+    # These conflict with `ruff format`, or the formatter already does their work.
+    "W191", "E111", "E114", "E117", "D206", "D300",
+    "Q000", "Q001", "Q002", "Q003",
+    # A script writes its result to stdout.
+    "T201",
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+# Google docstrings: a summary line, then `Args:`, `Returns:` and `Raises:` sections.
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+# Google imports: one name on a line, sorted by the full module path with no regard to
+# case. `typing` and `collections.abc` can import more than one name on a line.
+[tool.ruff.lint.isort]
+force-single-line = true
+force-sort-within-sections = true
+case-sensitive = false
+order-by-type = false
+single-line-exclusions = ["typing", "collections.abc"]
+
+# ty checks the types.
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["scripts", "crates/*/tests/fixtures"]
+
+[tool.ty.terminal]
+error-on-warning = true

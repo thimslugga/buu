@@ -7,7 +7,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Padding, Paragraph};
 
-use super::num::ratio;
+use super::num::{self, ratio};
 use super::text::{clip, width};
 use super::theme::Theme;
 use super::{App, Stats};
@@ -41,13 +41,7 @@ fn spread(left: Span<'static>, right: Span<'static>, w: usize) -> Line<'static> 
 
 /// A bar `w` columns wide, filled to `fraction`.
 fn bar(fraction: f64, w: usize, t: &Theme) -> Line<'static> {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_precision_loss,
-        clippy::cast_sign_loss,
-        reason = "the fraction is clamped to 0..=1 and `w` is a column count, so the result is in 0..=w"
-    )]
-    let filled = ((fraction.clamp(0.0, 1.0) * w as f64).round() as usize).min(w);
+    let filled = num::round(fraction.clamp(0.0, 1.0) * num::float(w)).min(w);
     let color = if fraction >= 0.9 {
         t.err
     } else if fraction >= 0.7 {
@@ -68,13 +62,8 @@ pub fn sparkline(values: &[f64], w: usize) -> String {
     let peak = tail.iter().copied().fold(0.0, f64::max);
     tail.iter()
         .map(|v| {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "speeds are positive and at most `peak`, so the level is in 0..=7"
-            )]
             let level = if peak > 0.0 {
-                (v / peak * 7.0).round() as usize
+                num::round(v / peak * 7.0)
             } else {
                 0
             };
@@ -134,11 +123,7 @@ fn stats_rows(s: &Stats, w: usize, t: &Theme) -> Vec<Line<'static>> {
     if s.speeds.is_empty() {
         rows.push(Line::styled("no model calls yet", dim));
     } else {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "the list holds at most `SPEED_HISTORY` speeds"
-        )]
-        let avg = s.speeds.iter().sum::<f64>() / s.speeds.len() as f64;
+        let avg = s.speeds.iter().sum::<f64>() / num::float(s.speeds.len());
         let peak = s.speeds.iter().copied().fold(0.0, f64::max);
         rows.push(Line::styled(
             sparkline(&s.speeds, w),

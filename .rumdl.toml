@@ -16,6 +16,7 @@ exclude = [
     "node_modules",
     "venv",
     ".venv",
+    "bin",
     "build",
     "dist",
     "target",
@@ -23,7 +24,7 @@ exclude = [
     "docs/generated/**",
     "docs/notes.md",
     "contrib/**",
-    ".kiro/steering/ponytail.md",
+    ".kiro/steering/**",
     ".github/copilot-instructions.md",
     "CHANGELOG.md",
 ]

@@ -1,0 +1,36 @@
+# SQLFluff: lint and format SQL. https://docs.sqlfluff.com
+#
+#   sqlfluff lint PATH   report the findings
+#   sqlfluff fix PATH    format and fix
+#
+# The repository has no SQL file yet. This file sets the rules for the first one.
+
+[sqlfluff]
+# SQLite is the dialect for a database file on the user's machine. Change this line
+# for another database.
+dialect = sqlite
+# Plain SQL files, with no Jinja or dbt templates.
+templater = raw
+max_line_length = 100
+# SQLFluff does not read .gitignore.
+ignore_paths = target/, bin/, .venv/, venv/, node_modules/, .git/
+
+[sqlfluff:indentation]
+indent_unit = space
+tab_space_size = 4
+
+# Keywords, functions, types and literals in upper case. Names in lower case.
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.types]
+extended_capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = upper
+
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower

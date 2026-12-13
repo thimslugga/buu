@@ -18,4 +18,13 @@ ignore:
   - .agent
   - .github/styles
   - .github/ISSUE_TEMPLATE
+  - .github/DISCUSSION_TEMPLATE
   - target
+  # Local directories that .gitignore names. ls-lint does not read .gitignore.
+  - .claude
+  - .agents
+  - .codex
+  - .crush
+  - .venv
+  - worktrees
+  - .worktrees

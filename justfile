@@ -129,13 +129,14 @@ bench-tui *args: build-release
 
 # Format everything: Rust, shell scripts, TOML, JSON, YAML, Markdown, etc.
 [group('format')]
-fmt: fmt-rust fmt-sh fmt-json fmt-yaml fmt-md
+fmt: fmt-rust fmt-sh fmt-py fmt-json fmt-yaml fmt-md
 
 # Check formatting without changing files
 [group('format')]
 fmt-check:
     cargo fmt --all -- --check
     shfmt -d scripts
+    ruff format --check
     oxfmt --check
     rumdl fmt --check .
 
@@ -148,6 +149,11 @@ fmt-rust:
 [group('format')]
 fmt-sh:
     shfmt -w scripts
+
+# Format the Python scripts
+[group('format')]
+fmt-py:
+    ruff format
 
 # Format JSON
 [group('format')]
@@ -168,12 +174,18 @@ fmt-md:
 
 # Run every linter
 [group('lint')]
-lint: lint-rust lint-md lint-sh lint-yaml lint-js lint-names lint-container lint-typos lint-deny lint-prose
+lint: lint-rust lint-ast lint-md lint-sh lint-py lint-yaml lint-js lint-names lint-container lint-typos lint-deny lint-prose
 
 # Lint Rust via Clippy with warnings as errors
 [group('lint')]
 lint-rust:
     cargo clippy --all-targets -- -D warnings
+
+# Check the project rules of sgconfig.yml with ast-grep, and test the rules
+[group('lint')]
+lint-ast:
+    ast-grep scan
+    ast-grep test --skip-snapshot-tests
 
 # Check advisories, licenses, bans and sources.
 [group('lint')]
@@ -184,6 +196,13 @@ lint-deny:
 [group('lint')]
 lint-sh:
     shellcheck scripts/*.sh
+
+# Lint and type-check the Python scripts with the rules of pyproject.toml
+[group('lint')]
+lint-py:
+    uv sync --locked --quiet
+    ruff check
+    ty check
 
 # Lint JavaScript and TypeScript. There are none yet, so this passes with no files.
 [group('lint')]

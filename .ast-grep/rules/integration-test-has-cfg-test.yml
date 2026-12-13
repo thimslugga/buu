@@ -1,0 +1,14 @@
+# In a workspace, Clippy applies the `unwrap`, `expect` and `panic!` denials to the
+# helper functions of an integration test file that has no `#![cfg(test)]`.
+id: integration-test-has-cfg-test
+language: Rust
+severity: error
+message: Add `#![cfg(test)]` at the start of an integration test file.
+files:
+  - crates/**/tests/*.rs
+rule:
+  kind: source_file
+  not:
+    has:
+      kind: inner_attribute_item
+      regex: ^#!\[cfg\(test\)\]$

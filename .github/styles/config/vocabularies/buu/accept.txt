@@ -27,6 +27,7 @@ TOML
 (?i)gitleaks
 (?i)rumdl
 (?i)ryl
+ty
 (?i)shfmt
 (?i)shellcheck
 (?i)typos

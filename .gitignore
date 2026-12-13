@@ -1,6 +1,8 @@
 # Cargo and release workflow output
 /target
+*.rs.bk
 /dist/
+/bin/
 /buu-linux-amd64
 /buu-linux-arm64
 /buu-macos-arm64
@@ -17,12 +19,17 @@ logs/
 *.pid
 
 # Database
-*.db
 *.sqlite
 *.sqlite3
+*.db
 
 # Node
 node_modules/
+*.tsbuildinfo
+typescript/*.js
+typescript/*.d.ts
+typescript/*.js.map
+typescript/docs/
 
 # Python
 *.pyc
@@ -58,7 +65,9 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+!.vscode/mcp.json
 
+# PyCharm
 .idea/*
 
 # Zed
@@ -67,9 +76,13 @@ Thumbs.db
 # Kiro
 .kiro/*
 !.kiro/agents
+!.kiro/hooks
+!.kiro/powers
+!.kiro/settings
 !.kiro/skills
 !.kiro/specs
 !.kiro/steering
+!.kiro/workflows
 
 # Claude Code
 CLAUDE.local.md
@@ -80,6 +93,9 @@ CLAUDE.local.md
 # Codex and other agents
 .codex/*
 .agents/*
+
+# Crush
+.crush/*
 
 # Git worktrees
 worktrees/
@@ -93,3 +109,4 @@ worktrees/
 .github/styles/config/vocabularies/*
 !.github/styles/config/vocabularies/buu/
 !.github/styles/config/vocabularies/commits/
+kanban/

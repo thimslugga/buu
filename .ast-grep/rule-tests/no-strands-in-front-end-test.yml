@@ -1,0 +1,19 @@
+id: no-strands-in-front-end
+valid:
+  - |
+    use buu_agent::UiEvent;
+    fn strands_count() -> usize { 0 }
+  - |
+    #[cfg(test)]
+    mod tests {
+        use strands::testing::MockModel;
+    }
+invalid:
+  - |
+    use strands::Agent;
+  - |
+    fn f(m: strands_harness::Harness) {}
+  - |
+    mod inner {
+        fn f() { strands::testing::MockModel::new(); }
+    }

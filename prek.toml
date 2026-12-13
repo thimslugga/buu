@@ -106,6 +106,36 @@ entry = "oxlint --no-error-on-unmatched-pattern"
 types_or = ["javascript", "ts"]
 
 [[repos.hooks]]
+id = "ruff-check"
+name = "ruff check"
+language = "system"
+entry = "ruff check --force-exclude"
+types = ["python"]
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format"
+language = "system"
+entry = "ruff format --check --force-exclude"
+types = ["python"]
+
+[[repos.hooks]]
+id = "ty"
+name = "ty"
+language = "system"
+entry = "ty check"
+types = ["python"]
+pass_filenames = false
+
+[[repos.hooks]]
+id = "ast-grep"
+name = "ast-grep"
+language = "system"
+entry = "ast-grep scan"
+types = ["rust"]
+pass_filenames = false
+
+[[repos.hooks]]
 id = "ls-lint"
 name = "ls-lint"
 language = "system"

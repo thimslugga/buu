@@ -7,6 +7,7 @@
   "ignorePatterns": [
     "target/**",
     ".github/styles/**",
+    ".kiro/**",
     "**/*.md",
     "**/*.yml",
     "**/*.yaml",

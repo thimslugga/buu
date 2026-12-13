@@ -17,14 +17,14 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 jobs:
-  # Formatting and every linter that needs no compile: Markdown, YAML, shell, JSON,
-  # file names, the Containerfile, spelling and prose.
+  # Formatting and every linter that needs no compile: Markdown, YAML, shell, Python,
+  # JSON, file names, the Containerfile, spelling, prose and the ast-grep rules.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # The runner has rustup, and no lint needs Python.
-      MISE_DISABLE_TOOLS: rust,python
+      # The runner has rustup. `just lint-py` needs Python and uv.
+      MISE_DISABLE_TOOLS: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -38,7 +38,9 @@ jobs:
       - name: Check formatting
         run: just fmt-check
       - name: Lint
-        run: just lint-md lint-sh lint-yaml lint-js lint-names lint-container lint-typos
+        run: >-
+          just lint-ast lint-md lint-sh lint-py lint-yaml lint-js lint-names
+          lint-container lint-typos
       - name: Lint the prose
         run: |
           just vale-sync

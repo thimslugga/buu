@@ -1,0 +1,13 @@
+id: integration-test-has-cfg-test
+valid:
+  - |
+    //! Scripted-model tests.
+    #![cfg(test)]
+    fn helper() {}
+invalid:
+  - |
+    //! Scripted-model tests.
+    fn helper() {}
+  - |
+    #![cfg(unix)]
+    fn helper() {}

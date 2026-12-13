@@ -1,0 +1,7 @@
+# ast-grep: the project rules that Clippy and cargo-deny cannot express.
+#   just lint-ast     scan the code, then run the tests of the rules
+# Each rule in .ast-grep/rules has a test in .ast-grep/rule-tests.
+ruleDirs:
+  - .ast-grep/rules
+testConfigs:
+  - testDir: .ast-grep/rule-tests

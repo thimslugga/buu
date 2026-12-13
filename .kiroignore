@@ -17,11 +17,13 @@
 # Build products, release binaries and lint caches
 /target/
 /dist/
+/bin/
 /buu-linux-amd64
 /buu-linux-arm64
 /buu-macos-arm64
 .rumdl_cache/
 .ryl_cache/
+.venv/
 
 # Downloaded Vale packages. Keep the repository's vocabularies readable.
 /.github/styles/*

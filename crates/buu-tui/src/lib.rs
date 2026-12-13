@@ -7,6 +7,9 @@
 //! `markdown`, `highlight`, `sidebar`, `theme` and `text` (wrapping). `overlay` is
 //! a list in a box over the conversation, and `picker` fills it for `/models`.
 
+// Numbers convert through `num::ratio` and `num::cells`.
+#![deny(clippy::as_conversions)]
+
 pub mod commands;
 pub mod highlight;
 pub mod markdown;

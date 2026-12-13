@@ -1,0 +1,43 @@
+#!/bin/bash
+
+# /usr/local/bin/docker - Plugin-aware Docker-to-Podman wrapper
+
+case "$1" in
+compose)
+    shift
+    # Use podman-compose or podman compose
+    if command -v podman-compose &>/dev/null; then
+        exec podman-compose "$@"
+    else
+        exec podman compose "$@"
+    fi
+    ;;
+buildx)
+    shift
+    case "$1" in
+    build)
+        shift
+        exec podman build "$@"
+        ;;
+    imagetools)
+        shift
+        exec podman manifest "$@"
+        ;;
+    *)
+        echo "Buildx subcommand '$1' is not fully supported by this wrapper."
+        echo "Use 'podman build' or 'podman manifest' directly for advanced buildx workflows."
+        shift
+        exec podman build "$@"
+        ;;
+    esac
+    ;;
+scout)
+    shift
+    echo "Docker Scout is not available with Podman."
+    echo "Use 'trivy image <image>' or 'grype <image>' instead."
+    exit 1
+    ;;
+*)
+    exec podman "$@"
+    ;;
+esac

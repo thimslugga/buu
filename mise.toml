@@ -1,4 +1,4 @@
-# buu: development tools, installed by mise (https://mise.jdx.dev).
+# Development tools, installed by mise (https://mise.jdx.dev).
 #   mise trust && mise install
 #
 # The `lint` job in .github/workflows/ci.yml installs from this file and mise.lock.
@@ -16,22 +16,27 @@ idiomatic_version_file_enable_tools = ["rust"]
 lockfile = true
 
 [tools]
+# Python: scripts/ and the MCP test fixture. A script that needs a package from PyPI
+# gets it through uv (see pyproject.toml).
+python = "3.12"
+uv = "0.13.15"
+
 # Rust
 cargo-deny = "0.22.3"
 just = "1.58.0"
 
-# Python: scripts/bench_tui.py and the MCP test fixture. Both use only the standard library.
-python = "3.12"
-
 # Linters
 shellcheck = "0.11.0"
 hadolint = "2.15.1"
+ruff = "0.17.7"
+ty = "1.4.0"
 oxlint = "1.96.0"
 "github:owenlamont/ryl" = "0.30.0"
 rumdl = "0.3.10"
 vale = "3.29.0"
 typos = "1.53.0"
 ls-lint = "2.3.2"
+ast-grep = "0.51.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 zizmor = "1.33.1"
 
@@ -43,4 +48,3 @@ shfmt = "3.14.1"
 prek = "0.6.1"
 git-cliff = "2.14.2"
 gitleaks = "8.30.1"
-
