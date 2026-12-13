@@ -1,11 +1,14 @@
 # rustfmt: https://rust-lang.github.io/rustfmt/
 
 # Rust language edition to be used by the parser.
+# https://github.com/rust-lang/rustfmt?tab=readme-ov-file#rusts-editions 
 edition = "2024"
-max_width = 100
+style_edition = "2024"
 
 # Line endings will be converted to \n.
 newline_style = "Unix"
+
+max_width = 100
 
 # Format comments.
 wrap_comments = true

@@ -18,6 +18,19 @@ indent_size = tab
 trim_trailing_whitespace = unset
 insert_final_newline = unset
 
+[*.rs]
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+max_line_length = 100
+
+[crates/**/tests/**/*.rs]
+charset = utf-8
+indent_size = unset
+indent_style = unset
+trim_trailing_whitespace = unset
+end_of_line = unset
+
 [*.{sh,bash}]
 charset = utf-8
 end_of_line = lf
@@ -30,15 +43,15 @@ shell_variant = bash
 [*.{cmd,bat,ps1}]
 end_of_line = crlf
 
-[justfile]
-indent_style = space
-indent_size = 4
-
 [Makefile]
 indent_style = tab
 indent_size = 4
 
-[*.{py,pyi}]
+[justfile]
+indent_style = space
+indent_size = 4
+
+[*.py]
 charset = utf-8
 end_of_line = lf
 indent_style = space
@@ -56,17 +69,13 @@ trim_trailing_whitespace = unset
 insert_final_newline = unset
 end_of_line = unset
 
-[*.rb]
-indent_style = space
-indent_size = 2
-
-[*.php]
-indent_style = space
-indent_size = 4
-
 [*.{pl,pm}]
 indent_style = space
 indent_size = 4
+
+[*.rb]
+indent_style = space
+indent_size = 2
 
 [*.{js,jsx,bun,coffee}]
 indent_style = space
@@ -82,19 +91,6 @@ indent_size = unset
 indent_style = unset
 trim_trailing_whitespace = unset
 insert_final_newline = unset
-end_of_line = unset
-
-[*.rs]
-indent_style = space
-indent_size = 4
-trim_trailing_whitespace = true
-max_line_length = 100
-
-[crates/**/tests/**/*.rs]
-charset = utf-8
-indent_size = unset
-indent_style = unset
-trim_trailing_whitespace = unset
 end_of_line = unset
 
 [*.go]

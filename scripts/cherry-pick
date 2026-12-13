@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euxo pipefail
 
-if [ "$#" -ne 3 ]; then
+if [[ "$#" -ne 3 ]]; then
     echo "Usage: $0 <branch-name> <commit-sha> <channel>"
     exit 1
 fi
@@ -23,7 +23,7 @@ COMMIT_TITLE=$(git log -1 --pretty=format:"%s" "$COMMIT_SHA")
 COMMIT_BODY=$(git log -1 --pretty=format:"%b" "$COMMIT_SHA")
 
 # Check if commit title ends with (#number)
-if [[ "$COMMIT_TITLE" =~ \(#([0-9]+)\)$ ]]; then
+if [[ "${COMMIT_TITLE}" =~ \(#([0-9]+)\)$ ]]; then
     PR_NUMBER="${BASH_REMATCH[1]}"
     PR_BODY="Cherry-pick of #${PR_NUMBER} to ${CHANNEL}"$'\n'$'\n'"----"$'\n'"${COMMIT_BODY}"
 else

@@ -7,6 +7,8 @@ failure-threshold: warning
 # Only the pinned registries below may supply a base image.
 trustedRegistries:
   - public.ecr.aws
+  - ghcr.io
+  - quay.io
 
 ignored:
   # DL3041: do not pin dnf package versions. The base image is pinned by digest.

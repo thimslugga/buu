@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+set -euo pipefail
+
 # Runs Vale for the prek hooks. The styles are downloaded and not committed, so a fresh
 # clone has none, and a pull that adds a package to .vale.ini leaves one missing.
 # Install the styles first when any pinned package has no directory in
@@ -10,7 +12,6 @@
 #
 #   vale-hook.sh docs FILE...    lint Markdown files (pre-commit)
 #   vale-hook.sh commit MSGFILE  lint a commit message (commit-msg)
-set -euo pipefail
 
 # Each pinned package in .vale.ini is an archive named like its style directory
 # (Google.zip unpacks to Google/).

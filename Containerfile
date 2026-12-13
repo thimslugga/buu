@@ -1,3 +1,8 @@
+# syntax=docker/dockerfile:1
+
+# escape=\
+# escape=`
+
 # Container image for buu.
 #
 #   podman build -t buu .
@@ -15,16 +20,22 @@
 # the digest together (see .github/dependabot.yml). The image has three RUN steps:
 # the toolchain, the compile, and the runtime packages.
 
+# FROM <image>[:<tag>|@<digest]
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda AS build
+
 # Build stage: the Rust toolchain from rustup. Keep RUST_VERSION at or above
 # `rust-version` in Cargo.toml.
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda AS build
 ARG RUST_VERSION=1.99.1
 ENV RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/opt/cargo \
     PATH=/opt/cargo/bin:${PATH}
+
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN dnf install --assumeyes --setopt=install_weak_deps=False gcc gcc-c++ make cmake \
+RUN dnf install --assumeyes --setopt=install_weak_deps=False gcc \
+        gcc-c++ \
+        make \
+        cmake \
     && dnf clean all \
     && curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location https://sh.rustup.rs \
     | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}"
