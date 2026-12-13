@@ -174,6 +174,8 @@ pub struct App {
     pub catalog: Vec<ProviderModels>,
     /// The `/models` picker, when it is open.
     pub picker: Option<Overlay>,
+    /// The directories of command files.
+    pub commands: Vec<(commands::CommandSource, PathBuf)>,
     /// The popup of file paths after `@`, and the paths behind it.
     pub complete: complete::State,
     /// The `/config` list and the settings behind it.
@@ -216,6 +218,7 @@ impl App {
             branch: None,
             catalog: Vec::new(),
             picker: None,
+            commands: Vec::new(),
             complete: complete::State::default(),
             config: settings::ConfigState::default(),
             lookup: None,
@@ -1028,7 +1031,8 @@ pub struct Options {
     pub model: String,
     pub session: String,
     pub initial_prompt: Option<String>,
-    pub prompts_dir: Option<PathBuf>,
+    /// The directories of command files, the first with the highest priority.
+    pub command_dirs: Vec<(commands::CommandSource, PathBuf)>,
     pub session_root: PathBuf,
     pub theme: Theme,
     pub sidebar: bool,
@@ -1114,7 +1118,10 @@ fn act(
             }
         }
         Action::Sidebar => app.show_sidebar = !app.show_sidebar,
-        Action::Help => app.notice(commands::HELP),
+        Action::Help => {
+            let text = commands::help(&app.commands);
+            app.notice(text);
+        }
         Action::Message(m) => app.notice(m),
     }
 }
@@ -1155,7 +1162,7 @@ pub async fn run(
         model,
         session,
         initial_prompt,
-        prompts_dir,
+        command_dirs,
         session_root,
         theme,
         sidebar,
@@ -1174,6 +1181,7 @@ pub async fn run(
     app.show_sidebar = sidebar;
     app.mcp = mcp;
     app.skills = skills;
+    app.commands = command_dirs;
     app.config = settings::ConfigState::new(settings, config_path, ephemeral_session, agent);
     app.project = cwd
         .file_name()
@@ -1217,7 +1225,7 @@ pub async fn run(
                         if let Some(r) = pending_reply.take() { let _ = r.send(yes); }
                     }
                     KeyOutcome::Submit(line) => {
-                        let action = commands::parse(&line, prompts_dir.as_deref());
+                        let action = commands::parse(&line, &app.commands);
                         act(&mut app, &svc, action, &session_root, &lookup_tx);
                     }
                     choice => forward(&mut app, &svc, choice),

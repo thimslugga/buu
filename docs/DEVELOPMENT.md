@@ -94,7 +94,7 @@ optional front ends.
 | `buu-acp`    | `lib.rs`          | ACP front end for editors: JSON-RPC over stdin and stdout                            |
 | `buu-tui`    | `lib.rs`          | The interactive terminal UI: state, keys, layout and the event loop                  |
 | `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
-| `buu-tui`    | `commands.rs`     | Slash commands and prompt templates                                                  |
+| `buu-tui`    | `commands.rs`     | Slash commands, prompt templates and their front matter                              |
 | `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`            |
 | `buu-tui`    | `complete.rs`     | The list of project paths, its ranking, and the popup that `@` opens                 |
 | `buu-tui`    | `agents.rs`       | The `/agent` list, and what the UI takes from a switched profile                     |

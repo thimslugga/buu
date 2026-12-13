@@ -3,7 +3,7 @@ id: "0009"
 title: "load slash commands from the project and list them"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -103,7 +103,7 @@ buu reads the two directories each time it shows `/help` or opens the popup.
 
 ### Design
 
-- `commands.rs` gets the list and the front matter:
+- `commands.rs` gets the list, the table of built-in commands and the front matter:
 
   ```rust
   pub enum CommandSource {
@@ -120,14 +120,18 @@ buu reads the two directories each time it shows `/help` or opens the popup.
   }
 
   /// The commands, built-in first, then by directory in the order of `dirs`, sorted by name.
-  /// A name that an earlier source has is left out.
-  pub fn list(dirs: &[(CommandSource, PathBuf)]) -> Vec<CommandInfo>;
+  /// A name that an earlier source has is left out, and so are `exit`, `q` and `?`.
+  pub fn list(dirs: &CommandDirs) -> Vec<CommandInfo>;
+
+  /// The text of `/help`. It replaces the `HELP` constant.
+  pub fn help(dirs: &CommandDirs) -> String;
 
   /// The front matter keys of a file and the template text after them.
   fn split_front_matter(text: &str) -> (Vec<(&str, &str)>, &str);
   ```
 
-- `parse` takes the directories in the place of the one `prompts` path. The rule for
+- `parse` takes `&CommandDirs`, a slice of (source, directory), in the place of the one
+  `prompts` path. The rule for
   names does not change: letters, digits, `-` and `_`. It blocks `/../x`.
 
 - The built-in commands get a table with name, hint and description. `HELP` and the
@@ -136,8 +140,11 @@ buu reads the two directories each time it shows `/help` or opens the popup.
 - `buu_tui::Options` gets `command_dirs` in the place of `prompts_dir`. `buu-cli`
   passes `.agent/commands` of the working directory and `config::prompts_dir()`.
 
-- The popup is `complete.rs` from RFC-0008, with `/` as the trigger and
-  `CommandInfo` rows as the candidates.
+- The popup is `complete.rs` from RFC-0008. `Popup` has a `kind` and a `labels` list.
+  With `/` as the first character of the input, the candidates are the `CommandInfo`
+  rows, ranked by name with the names that start with the query first. buu reads the
+  directories each time the popup opens. Tab completes the name. Enter does not
+  complete a command: it sends the line as typed.
 
 ### Tasks for the worker
 
@@ -145,8 +152,7 @@ buu reads the two directories each time it shows `/help` or opens the popup.
    differs, before any code.
 2. Add the table of built-in commands, and build `HELP` from it.
 3. Add `split_front_matter`, `list` and the directory order to `parse`.
-4. Connect the popup. If RFC-0008 is not built, write `complete.rs` as that RFC
-   describes it.
+4. Connect the popup. `complete.rs` exists from RFC-0008.
 5. Add an example command to `contrib/commands/`.
 6. Update the "Interactive keys and commands" section of `README.md` and the module
    table in `docs/DEVELOPMENT.md`.

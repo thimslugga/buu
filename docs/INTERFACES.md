@@ -118,18 +118,19 @@ Scripts can depend on these codes.
 
 `CONFIG` is `$XDG_CONFIG_HOME/buu`, or `~/.config/buu`.
 
-| Path                         | What it holds                                             |
-| ---------------------------- | --------------------------------------------------------- |
-| `CONFIG/config.toml`         | The configuration file                                    |
-| `CONFIG/agents/NAME.toml`    | The agent profile `NAME`                                  |
-| `CONFIG/prompts/NAME.md`     | The prompt template of the slash command `/NAME`          |
-| `CONFIG/skills/`             | Skills for each project                                   |
-| `CONFIG/tools/`              | Command-line tool definitions, as `*.toml` files          |
-| `CONFIG/AGENTS.md`           | Instructions for each project                             |
-| `AGENTS.md`                  | Project instructions, from the repository root down       |
-| `AGENTS.local.md`            | The user's own project instructions                       |
-| `.agent/sessions/ID/`        | One saved session, in the working directory               |
-| `.agent/skills/`             | Project skills                                            |
+| Path                      | What it holds                                              |
+| ------------------------- | ---------------------------------------------------------- |
+| `CONFIG/config.toml`      | The configuration file                                     |
+| `CONFIG/agents/NAME.toml` | The agent profile `NAME`                                   |
+| `CONFIG/prompts/NAME.md`  | The prompt template of the slash command `/NAME`           |
+| `.agent/commands/NAME.md` | A project prompt template. It replaces the one of `CONFIG` |
+| `CONFIG/skills/`          | Skills for each project                                    |
+| `CONFIG/tools/`           | Command-line tool definitions, as `*.toml` files           |
+| `CONFIG/AGENTS.md`        | Instructions for each project                              |
+| `AGENTS.md`               | Project instructions, from the repository root down        |
+| `AGENTS.local.md`         | The user's own project instructions                        |
+| `.agent/sessions/ID/`     | One saved session, in the working directory                |
+| `.agent/skills/`          | Project skills                                             |
 
 ## Configuration keys
 
@@ -247,23 +248,23 @@ Other output:
 
 ## Slash commands
 
-| Command                    | What it does                                          |
-| -------------------------- | ----------------------------------------------------- |
-| `/help`, `/?`              | Lists the commands                                    |
-| `/quit`, `/exit`, `/q`     | Quits                                                 |
-| `/new`                     | Starts a new session                                  |
-| `/fork`                    | Copies the session and continues in the copy          |
-| `/resume ID`               | Switches to a saved session                           |
-| `/sessions`                | Lists the saved sessions, with forks under parents    |
-| `/compact`                 | Replaces older turns with a summary                   |
-| `/models`, `/model`        | Opens the list of models                              |
-| `/model PROVIDER/NAME`     | Switches to a model by its name                       |
-| `/theme`                   | Lists the themes                                      |
-| `/agent`                   | Opens the list of agent profiles                      |
-| `/agent NAME`              | Switches to a profile. `off` is no profile            |
-| `/config`                  | Opens the list of configuration keys                  |
-| `/config KEY`              | Shows a key, its source and its allowed values        |
-| `/config KEY VALUE`        | Changes a key, applies it and saves it                |
-| `/theme NAME`              | Sets a theme                                          |
-| `/sidebar`                 | Shows or hides the sidebar                            |
-| `/NAME ARGS`               | Runs the prompt template `CONFIG/prompts/NAME.md`     |
+| Command                | What it does                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `/help`, `/?`          | Lists the commands, with the files of both directories                               |
+| `/quit`, `/exit`, `/q` | Quits                                                                                |
+| `/new`                 | Starts a new session                                                                 |
+| `/fork`                | Copies the session and continues in the copy                                         |
+| `/resume ID`           | Switches to a saved session                                                          |
+| `/sessions`            | Lists the saved sessions, with forks under parents                                   |
+| `/compact`             | Replaces older turns with a summary                                                  |
+| `/models`, `/model`    | Opens the list of models                                                             |
+| `/model PROVIDER/NAME` | Switches to a model by its name                                                      |
+| `/theme`               | Lists the themes                                                                     |
+| `/agent`               | Opens the list of agent profiles                                                     |
+| `/agent NAME`          | Switches to a profile. `off` is no profile                                           |
+| `/config`              | Opens the list of configuration keys                                                 |
+| `/config KEY`          | Shows a key, its source and its allowed values                                       |
+| `/config KEY VALUE`    | Changes a key, applies it and saves it                                               |
+| `/theme NAME`          | Sets a theme                                                                         |
+| `/sidebar`             | Shows or hides the sidebar                                                           |
+| `/NAME ARGS`           | Runs the prompt template `.agent/commands/NAME.md`, or else `CONFIG/prompts/NAME.md` |

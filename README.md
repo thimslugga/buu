@@ -165,8 +165,17 @@ try another direction and `/resume` the original later. `/sessions` (or
 `/compact` frees context. The model writes a summary of the older turns, and the last
 two prompts and everything after them stay word for word, each tool call with its result.
 If the summary fails or is cut off, the history stays as it was.
-Any other `/name args` runs `~/.config/buu/prompts/<name>.md`, with `$ARGUMENTS`
-and `$1`..`$9` filled in.
+Any other `/name args` runs the prompt template `<name>.md`, with `$ARGUMENTS` and
+`$1`..`$9` filled in. buu looks in `.agent/commands/` of the project first, so a
+repository can share its commands, and then in `~/.config/buu/prompts/`. A project
+command replaces a user command with the same name, and a file cannot replace a
+built-in command. A file can start with front matter between two `---` lines. buu reads
+`description` and `argument-hint` from it, ignores other keys, and removes the block
+from the prompt. Without front matter, the description is the first line of the file.
+`/help` lists the commands of both directories with their descriptions. `/` as the first
+character of the input opens a list of command names. Tab completes the name, and
+Enter sends the line as typed. [`contrib/commands`](contrib/commands) has an example.
+A cloned repository can bring a command, so read a project command before you run it.
 
 ## Configuration
 

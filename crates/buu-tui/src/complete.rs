@@ -13,6 +13,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Clear, Padding, Paragraph};
 
+use crate::commands::{self, CommandInfo};
 use crate::theme::Theme;
 use crate::{App, KeyOutcome, num, text};
 
@@ -174,12 +175,45 @@ fn walk(root: &Path, rel: &str, depth: usize, out: &mut Vec<String>) {
     }
 }
 
+/// The commands that contain `query` in the name, best first, at most `limit`, and the
+/// count of all matches. A name that starts with the query comes first.
+pub fn rank_commands<'a>(
+    list: &'a [CommandInfo],
+    query: &str,
+    limit: usize,
+) -> (Vec<&'a CommandInfo>, usize) {
+    let q = query.to_lowercase();
+    let mut hits: Vec<(bool, usize)> = list
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.name.to_lowercase().contains(&q))
+        .map(|(i, c)| (!c.name.to_lowercase().starts_with(&q), i))
+        .collect();
+    hits.sort_unstable();
+    let total = hits.len();
+    hits.truncate(limit);
+    (hits.into_iter().map(|(_, i)| &list[i]).collect(), total)
+}
+
+/// What the popup completes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A project path after `@`.
+    Path,
+    /// A command name after `/`.
+    Command,
+}
+
 /// The open popup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Popup {
-    /// Character index of the `@`.
+    pub kind: Kind,
+    /// Character index of the `@` or the `/`.
     pub start: usize,
+    /// What a row puts in the text: a path, or a command name.
     pub matches: Vec<String>,
+    /// What a row shows.
+    pub labels: Vec<String>,
     pub selected: usize,
     pub total: usize,
 }
@@ -190,6 +224,8 @@ pub struct State {
     pub popup: Option<Popup>,
     /// The paths of the project, as of the last scan.
     pub index: Option<Arc<Index>>,
+    /// The commands, read again each time the popup opens.
+    pub commands: Vec<CommandInfo>,
     /// A scan is wanted, and the event loop starts it.
     pub wanted: bool,
     scanning: bool,
@@ -206,8 +242,21 @@ impl State {
     }
 }
 
+/// A row of the command popup: the name with its hint, then the description.
+fn command_label(c: &CommandInfo) -> String {
+    let head = if c.hint.is_empty() {
+        format!("/{}", c.name)
+    } else {
+        format!("/{} {}", c.name, c.hint)
+    };
+    format!("{head:<24} {}", c.description)
+}
+
 /// What goes into the prompt for a path. A path with a space gets quotes.
-fn insertion(path: &str) -> String {
+fn insertion(kind: Kind, path: &str) -> String {
+    if kind == Kind::Command {
+        return format!("/{path} ");
+    }
     match (path.contains(' '), path.ends_with('/')) {
         (false, false) => format!("@{path} "),
         (false, true) => format!("@{path}"),
@@ -219,8 +268,12 @@ fn insertion(path: &str) -> String {
 impl App {
     /// Opens, updates or closes the popup for the word at the cursor.
     pub(crate) fn refresh_completion(&mut self) {
-        let token = token_at(&self.input, self.cursor, '@');
-        let Some((start, query)) = token else {
+        let path = token_at(&self.input, self.cursor, '@').map(|t| (Kind::Path, t));
+        // A command name is the first word of the input.
+        let command = token_at(&self.input, self.cursor, '/')
+            .filter(|(start, _)| *start == 0)
+            .map(|t| (Kind::Command, t));
+        let Some((kind, (start, query))) = path.or(command) else {
             self.complete.popup = None;
             self.complete.dismissed = None;
             return;
@@ -228,15 +281,28 @@ impl App {
         if self.complete.dismissed == Some(start) {
             return;
         }
-        if self.complete.popup.is_none() {
-            self.complete.wanted = true;
-        }
-        let (matches, total) = match &self.complete.index {
-            Some(index) => {
-                let (m, total) = index.rank(&query, ROWS);
-                (m.into_iter().map(str::to_owned).collect(), total)
+        let opening = self.complete.popup.is_none();
+        let (matches, labels, total) = match kind {
+            Kind::Path => {
+                self.complete.wanted |= opening;
+                match &self.complete.index {
+                    Some(index) => {
+                        let (m, total) = index.rank(&query, ROWS);
+                        let m: Vec<String> = m.into_iter().map(str::to_owned).collect();
+                        (m.clone(), m, total)
+                    }
+                    None => (Vec::new(), Vec::new(), 0),
+                }
             }
-            None => (Vec::new(), 0),
+            Kind::Command => {
+                if opening {
+                    self.complete.commands = commands::list(&self.commands);
+                }
+                let (found, total) = rank_commands(&self.complete.commands, &query, ROWS);
+                let names = found.iter().map(|c| c.name.clone()).collect();
+                let labels = found.iter().map(|c| command_label(c)).collect();
+                (names, labels, total)
+            }
         };
         let keep = self
             .complete
@@ -245,9 +311,11 @@ impl App {
             .filter(|p| p.start == start)
             .map_or(0, |p| p.selected);
         self.complete.popup = Some(Popup {
+            kind,
             start,
             selected: keep.min(matches.len().saturating_sub(1)),
             matches,
+            labels,
             total,
         });
     }
@@ -272,9 +340,14 @@ impl App {
             KeyCode::Down => {
                 popup.selected = (popup.selected + 1).min(popup.matches.len().saturating_sub(1));
             }
-            KeyCode::Tab | KeyCode::Enter if !popup.matches.is_empty() => {
+            // Enter sends a command line as it is. Tab completes the name.
+            KeyCode::Tab | KeyCode::Enter
+                if !popup.matches.is_empty()
+                    && (key.code == KeyCode::Tab || popup.kind == Kind::Path) =>
+            {
                 let (start, path) = (popup.start, popup.matches[popup.selected].clone());
-                self.replace_word(start, &insertion(&path));
+                let with = insertion(popup.kind, &path);
+                self.replace_word(start, &with);
             }
             _ => return None,
         }
@@ -313,7 +386,10 @@ pub fn draw(f: &mut Frame, conv: Rect, app: &App, t: &Theme) {
         height: h,
     };
     let title = if popup.matches.is_empty() {
-        " files ".to_owned()
+        match popup.kind {
+            Kind::Path => " files ".to_owned(),
+            Kind::Command => " commands ".to_owned(),
+        }
     } else {
         format!(" {} of {} ", popup.matches.len(), popup.total)
     };
@@ -324,7 +400,7 @@ pub fn draw(f: &mut Frame, conv: Rect, app: &App, t: &Theme) {
     let inner = block.inner(area);
     let width = usize::from(inner.width);
     let lines: Vec<Line> = if popup.matches.is_empty() {
-        let note = if app.complete.index.is_none() {
+        let note = if popup.kind == Kind::Path && app.complete.index.is_none() {
             "listing files"
         } else {
             "no match"
@@ -332,12 +408,15 @@ pub fn draw(f: &mut Frame, conv: Rect, app: &App, t: &Theme) {
         vec![Line::styled(note, Style::new().fg(t.dim))]
     } else {
         popup
-            .matches
+            .labels
             .iter()
             .enumerate()
-            .map(|(i, path)| {
+            .map(|(i, label)| {
                 // A long path keeps its end, where the name is.
-                let shown = text::clip_start(path, width);
+                let shown = match popup.kind {
+                    Kind::Path => text::clip_start(label, width),
+                    Kind::Command => text::clip(label, width),
+                };
                 if i == popup.selected {
                     Line::styled(
                         shown,
@@ -638,5 +717,76 @@ mod tests {
         let input_row = rows.iter().position(|r| r.contains("› @a")).unwrap();
         assert!(popup_row < input_row, "{rows:#?}");
         let _ = num::cells(1);
+    }
+
+    fn with_commands() -> (App, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("review.md"),
+            "---\ndescription: Review the staged changes\nargument-hint: [focus]\n---\nx",
+        )
+        .unwrap();
+        let mut app = App::new("m".into(), "s".into());
+        app.commands = vec![(commands::CommandSource::Project, dir.path().to_path_buf())];
+        (app, dir)
+    }
+
+    #[test]
+    fn a_slash_opens_the_popup_with_the_commands_that_match() {
+        let (mut app, _dir) = with_commands();
+        type_str(&mut app, "/re");
+        let popup = app.complete.popup.as_ref().unwrap();
+        assert_eq!(popup.kind, Kind::Command);
+        assert_eq!(popup.matches, ["resume", "review"]);
+        let shown = screen(&app);
+        assert!(shown.contains("/review [focus]") && shown.contains("Review the staged changes"));
+        assert!(!app.complete.wanted, "a command list needs no file scan");
+    }
+
+    #[test]
+    fn tab_completes_the_name_and_enter_sends_the_line_as_typed() {
+        let (mut app, _dir) = with_commands();
+        type_str(&mut app, "/rev");
+        assert_eq!(app.on_key(key(KeyCode::Tab)), KeyOutcome::None);
+        assert_eq!(app.input, "/review ");
+        assert!(
+            app.complete.popup.is_none(),
+            "the popup closes after the space"
+        );
+        app.input.clear();
+        app.cursor = 0;
+        type_str(&mut app, "/rev");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            KeyOutcome::Submit("/rev".into())
+        );
+    }
+
+    #[test]
+    fn a_slash_after_the_first_word_does_not_open_the_popup() {
+        let (mut app, _dir) = with_commands();
+        type_str(&mut app, "see /re");
+        assert!(app.complete.popup.is_none());
+    }
+
+    #[test]
+    fn a_file_added_after_the_start_shows_in_the_next_popup() {
+        let (mut app, dir) = with_commands();
+        type_str(&mut app, "/");
+        assert!(
+            !app.complete
+                .popup
+                .as_ref()
+                .unwrap()
+                .matches
+                .contains(&"later".into())
+        );
+        app.on_key(key(KeyCode::Esc));
+        app.input.clear();
+        app.cursor = 0;
+        app.refresh_completion();
+        std::fs::write(dir.path().join("later.md"), "x").unwrap();
+        type_str(&mut app, "/la");
+        assert_eq!(app.complete.popup.as_ref().unwrap().matches, ["later"]);
     }
 }

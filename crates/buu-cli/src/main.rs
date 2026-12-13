@@ -98,7 +98,7 @@ async fn run(cli: Cli) -> i32 {
                 model: model.unwrap_or_else(|| "bedrock (default)".into()),
                 session: session_id,
                 initial_prompt: (!prompt.trim().is_empty()).then_some(prompt),
-                prompts_dir: config::prompts_dir(),
+                command_dirs: command_dirs(),
                 session_root,
                 theme: theme_from(&cfg),
                 sidebar: cfg.sidebar.unwrap_or(true),
@@ -262,6 +262,15 @@ fn check_saved_session(cli: &Cli, id: &str) -> Result<(), String> {
         return Err(format!("no saved session {id} in this directory"));
     }
     Ok(())
+}
+
+/// The directories of command files: the project first, then the user.
+fn command_dirs() -> Vec<(buu_tui::commands::CommandSource, PathBuf)> {
+    use buu_tui::commands::CommandSource::{Project, User};
+    let cwd = std::env::current_dir().unwrap_or_default();
+    std::iter::once((Project, cwd.join(".agent/commands")))
+        .chain(config::prompts_dir().map(|d| (User, d)))
+        .collect()
 }
 
 /// The configuration file that the command line or the default names.
