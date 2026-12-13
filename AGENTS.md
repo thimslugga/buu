@@ -5,77 +5,46 @@ buu is a terminal coding agent in Rust, built on the Strands harness crates.
 
 ## Project layout
 
-- `.editorconfig`:
-- `.gitattributes`:
-- `.gitmodules`:
-- `.mailmap`:
-- `.rumdl.toml`:
-- `.shellcheckrc`:
-- `crates/`: the code.
-- `contrib/`: a lightly organized collection of files that the community contributed. They are useful, and they are not part of the software proper.
-- `docs/DEVELOPMENT.md`: lists each crate and its modules. holds the module map and the tool table. It also describes the hooks. It also describes the workflow.
+- `crates/`: the code. `docs/DEVELOPMENT.md` lists each crate and its modules.
+- `scripts/`: shell and Python scripts. `pyproject.toml` sets their rules.
+- `contrib/`: files that the community contributed, such as example agent profiles. They are
+  not part of the software.
+- `.ast-grep/` and `sgconfig.yml`: project rules that Clippy and `cargo-deny` cannot express.
+- `docs/ARCHITECTURE.md`: the components, the data flows and the invariants.
+- `docs/INTERFACES.md`: the contracts for users, scripts and editors.
+- `docs/DEVELOPMENT.md`: the module map and the tool table. It also describes the hooks and the workflow.
 - `docs/PLAN.md`: the plan and its status.
 - `docs/findings.md`: what was verified about the Strands crates.
-- `docs/templates/`: templates for design decision and proposal.
-- `docs/adr/`: design decisions.
-- `docs/rfc/`: design proposals.
-- `docs/diagrams/`: mermaid diagrams.
-- `docs/references`: reference resources.
+- `docs/rfc/`: design proposals, with `TEMPLATE.md` and `INDEX.md`.
+- `docs/decisions/`: architecture decision records (ADRs), with `TEMPLATE.md` and `INDEX.md`.
+- `docs/diagrams/`: diagrams in Mermaid.
+- `docs/references/`: reference resources.
+
+These files set the rules for the whole repository. Change one only when the user
+asks: `.editorconfig`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.rumdl.toml`,
+`.shellcheckrc`, `rustfmt.toml` and `rust-toolchain.toml`.
 
 ## Documentation
 
-Design decisions are in `docs/`. Read the relevant doc before starting any
-task:
+Keep the docs in sync with the code. If you deviate from a doc while you write the
+code, update the doc in the same change. A better approach or an edge case that changes
+the design is the usual cause.
 
-| Doc                                   | When to read                                                                                                                                  |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs/ARCHITECTURE.md`                | Changing a component boundary or adding a component. Also when scoping work: it lists what is in the current release and what is not          |
-| `docs/INTERFACES.md`                  | Adding, renaming, or removing any CLI subcommand/flag, LSP capability, code action, or JSON output field. Update its table in the same change |
-| `docs/design/releases/vX.Y/design.md` | Building anything in the current release                                                                                                      |
-| `docs/design/releases/vX.Y/plan.md`   | Order of the work and testing checkpoints for the current release                                                                             |
-| `docs/design/components/*.md`         | Building a specific component                                                                                                                 |
+- Read `docs/ARCHITECTURE.md` before you change a component boundary or add a component.
+- Update `docs/INTERFACES.md` in the same change when you add, rename or remove a
+  command-line option, a subcommand, a slash command, a configuration key, an event
+  type, an RPC message or an exit code.
+- Update the module table in `docs/DEVELOPMENT.md` when you add a module.
 
-**Starting a new release cycle:** copy `docs/design/releases/templates/design.md` and
-`docs/design/releases/templates/plan.md` into `docs/design/releases/vX.Y/`, fill in the release
-name, stories, and steps, then work through the plan in order.
+### RFCs and ADRs
 
-**Docs must stay in sync with the code.** If you deviate from a design doc
-while you write the code, update the relevant doc in the same change. A better
-approach or an edge case that changes the design is the usual cause. Never let
-the docs drift from the code.
-
-## Architecture
-
-See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full component design, data flows, and
-invariants.
-
-## Commands
-
-```bash
-just check      # run before you report a change as done
-just fmt        # format Rust, Markdown, shell and YAML
-just lint       # lint
-just lint-prose # lint Markdown prose with Vale
-just test       # all tests, offline, with a scripted model
-just build
-```
-
-```bash
-cargo build                   # build
-cargo test                    # all tests
-cargo test NAME               # single test by name
-cargo test --test FILE        # single integration test file
-cargo test --test driver NAME # one integration test
-cargo clippy -- -D warnings   # lint (warnings are errors)
-
-# Debug CLI — invoke components directly without a running editor
-cargo run -- parse FILE # print links extracted from a file
-cargo run -- index DIR  # print the note index built from a directory
-```
-
->Note: `just check` needs `cargo-deny`, `rumdl`, `ryl`, `shellcheck`, `shfmt`, `hadolint`,
->`typos`, `vale`, `git-cliff`, `oxfmt`, `oxlint`, `ls-lint`, `ast-grep`, `ruff` and `ty` on the `PATH`. If one is missing,
->say which check you skipped.
+- Start with an RFC to compare options and get agreement. RFCs are longer, and they
+  invite review and a rollout plan.
+- Write an ADR once the direction is approved. A small choice can go straight to an
+  ADR. An ADR is one page: the context, the decision and its trade-offs. Mark it
+  superseded when a later one replaces it.
+- Copy `docs/rfc/TEMPLATE.md` or `docs/decisions/TEMPLATE.md`. `docs/DEVELOPMENT.md`
+  describes the workflow and the statuses.
 
 ## Core rules
 
@@ -92,6 +61,33 @@ cargo run -- index DIR  # print the note index built from a directory
 - Leave the base image digests in `Containerfile` to Dependabot. Keep its Rust version
   at least as new as `rust-version` in `Cargo.toml`. Add a path to `.dockerignore` only when
   the build needs it.
+
+## Commands
+
+```bash
+just check      # run before you report a change as done
+just fmt        # format Rust, Markdown, shell, Python and YAML
+just lint       # every linter
+just lint-ast   # the ast-grep rules and their tests
+just lint-py    # ruff and ty for the Python scripts
+just lint-prose # lint Markdown prose with Vale
+just test       # all tests, offline, with a scripted model
+just build
+```
+
+```bash
+cargo test NAME               # single test by name
+cargo test --test FILE        # single integration test file
+cargo test --test driver NAME # one integration test
+cargo clippy -- -D warnings   # lint (warnings are errors)
+```
+
+A Python script that needs a package gets it through `uv`: add it to the `dev` group in
+`pyproject.toml` and run `uv lock`. Do not use `pip`.
+
+>Note: `just check` needs `cargo-deny`, `rumdl`, `ryl`, `shellcheck`, `shfmt`, `hadolint`,
+>`typos`, `vale`, `git-cliff`, `oxfmt`, `oxlint`, `ls-lint`, `ast-grep`, `ruff`, `ty` and
+>`uv` on the `PATH`. If one is missing, say which check you skipped.
 
 ## Rust
 
@@ -113,18 +109,20 @@ cargo run -- index DIR  # print the note index built from a directory
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
   `protect` check and the command wrapping in one hook for that reason.
 - The SDK starts plugins on the first run, so time a build together with a first run.
+- A new `UiEvent` needs an arm in each `match` on it, in `buu-tui`, `buu-acp` and
+  `modes.rs` of `buu-cli`.
+- Add each new configuration key to `KEYS` in
+  `crates/core/buu-config/src/settings.rs`. A test fails without the row.
 
 ## Testing
 
 ### Test-driven development
 
-All new handler functions, index mutations, and non-trivial logic follow TDD:
+New logic that has a branch, a parser or a state change follows TDD:
 
-1. Write the tests first. Stub the function signature so the file compiles
-2. Run `cargo test` and confirm the new tests **fail** before writing the code under test
-3. Write the code until all tests pass, then run `cargo clippy -- -D warnings`
-
-Do not write the code under test before the failing tests exist.
+1. Write the tests first. Stub the function signature so the file compiles.
+2. Run `cargo test` and confirm the new tests fail before you write the code under test.
+3. Write the code until all tests pass, then run `cargo clippy -- -D warnings`.
 
 ### Guidelines
 
@@ -175,21 +173,15 @@ The `commit-msg` hook rejects a message that breaks these rules.
   `.claude/settings.json` turns off Claude Code's own.
 - Check a message with `scripts/vale-hook.sh commit FILE`.
 
-## Skills
+## Fearless refactoring
 
-Skills provide specialized instructions and workflows for specific tasks.
+Never add backward-compatible fallback logic:
 
-## Fearless Refactoring
-
-This is a personal project. Never add backward-compatible fallback logic:
-
-- If a file is expected to exist, read it and propagate the error. Do not
-  skip it silently.
+- If a file is expected to exist, read it and propagate the error. Do not skip it
+  silently.
 - If a config value is required, stop at startup with an error. Do not substitute
   a default that hides a misconfiguration.
 - If a type or function is renamed or removed, delete the old name. Do not keep a
   re-export, an alias or a deprecation shim.
-- `unwrap()` and `expect("reason")` are appropriate for invariants that should
-  never fail. Prefer `expect` with a clear message over bare `unwrap`.
-- When changing a data structure or interface, update all call sites immediately
-  rather than keeping old paths alive.
+- When you change a data structure or an interface, update all call sites in the
+  same change.

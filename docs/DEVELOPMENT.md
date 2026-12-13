@@ -74,7 +74,7 @@ scripts/        acceptance.sh (live check), install.sh (installer) and vale-hook
 Containerfile   the container image, with .dockerignore as its build context
 docs/           ARCHITECTURE.md (components and invariants), INTERFACES.md (the
                 contracts for users, scripts and editors), PLAN.md (plan and status),
-                findings.md (SDK notes), adr/, rfc/, diagrams/ and references/
+                findings.md (SDK notes), decisions/, rfc/, diagrams/ and references/
                 (notes and source material)
 .github/        Workflows, Dependabot config, CODEOWNERS, and the Vale styles directory
 ```
@@ -119,8 +119,8 @@ Record a settled choice that is costly to reverse in
 an architecture decision record (ADR). A bug fix that restores documented
 behavior can go straight to a pull request.
 
-1. Copy the [RFC template](templates/rfc.md) into `docs/rfc/`, or the
-   [ADR template](templates/adr.md) into `docs/adr/`. Each directory has
+1. Copy the [RFC template](rfc/TEMPLATE.md) into `docs/rfc/`, or the
+   [ADR template](decisions/TEMPLATE.md) into `docs/decisions/`. Each directory has
    its own sequence starting at `0001`. Use the next number in the filename
    (`NNNN-short-title.md`), the quoted `id` field, and the heading.
 2. For an RFC, list its author and reviewers. Add the draft to the open
@@ -133,7 +133,7 @@ behavior can go straight to a pull request.
    Closed with links to those ADRs. For `rejected` or `withdrawn`, put the
    reason in `outcome` and in the closed row. Fill in Decision when closing.
 4. For a choice already made, go directly to an ADR and cite where the team
-   agreed to it. Add a row to the [ADR index](adr/INDEX.md) in number
+   agreed to it. Add a row to the [ADR index](decisions/INDEX.md) in number
    order. Preserve the rationale once committed. To replace an accepted ADR,
    write a new one and link the two using `supersedes` and `superseded_by`.
    Mark the old record `superseded`, or `deprecated` if it has no replacement.
