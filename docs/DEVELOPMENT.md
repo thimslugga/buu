@@ -13,24 +13,28 @@ Coding agents start with [AGENTS.md](../AGENTS.md).
   `mise trust`, then `mise install`. `mise.toml` pins the versions, and CI uses the
   same file.
 
-| Tool         | Used for                                         | Configuration                                                      |
-| ------------ | ------------------------------------------------ | ------------------------------------------------------------------ |
-| `cargo`      | Build, format, lint, and test                    | `rustfmt.toml`, `clippy.toml`, `rust-toolchain.toml`, `Cargo.toml` |
-| `cargo-deny` | Advisories, licenses, bans, and sources          | `deny.toml`                                                        |
-| `rumdl`      | Markdown layout and formatting                   | `.rumdl.toml`                                                      |
-| `ryl`        | YAML                                             | `.ryl.toml`                                                        |
-| `shellcheck` | Shell scripts                                    | `.shellcheckrc`                                                    |
-| `shfmt`      | Shell formatting                                 | `.editorconfig`                                                    |
-| `typos`      | Spelling in code and docs                        | `.typos.toml`                                                      |
-| `vale` 3.29+ | Prose in the Markdown files and commit messages  | `.vale.ini`, `.vale-commit.ini`, `.github/styles/`                 |
-| `gitleaks`   | Leaked secrets (`just lint-secrets`)             | `.gitleaks.toml`                                                   |
-| `git-cliff`  | The changelog                                    | `cliff.toml`                                                       |
-| `prek`       | Git hooks                                        | `prek.toml`                                                        |
-| `hadolint`   | The Containerfile                                | none                                                               |
-| `oxfmt`      | JSON formatting                                  | `.oxfmtrc.json`                                                    |
-| `oxlint`     | JavaScript and TypeScript (none yet)             | `.oxlintrc.json`                                                   |
-| `ls-lint`    | File and directory names                         | `.ls-lint.yml`                                                     |
-| `podman`     | Building the image (`just build-container` only) | `Containerfile`, `.dockerignore`                                   |
+| Tool         | Used for                                                   | Configuration                                                      |
+| ------------ | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| `cargo`      | Build, format, lint, and test                              | `rustfmt.toml`, `clippy.toml`, `rust-toolchain.toml`, `Cargo.toml` |
+| `cargo-deny` | Advisories, licenses, bans, and sources                    | `deny.toml`                                                        |
+| `ast-grep`   | Project rules that Clippy and `cargo-deny` cannot express  | `sgconfig.yml`, `.ast-grep/`                                       |
+| `rumdl`      | Markdown layout and formatting                             | `.rumdl.toml`                                                      |
+| `ryl`        | YAML                                                       | `.ryl.toml`                                                        |
+| `shellcheck` | Shell scripts                                              | `.shellcheckrc`                                                    |
+| `ruff`       | Lint and format of the Python scripts, in the Google style | `pyproject.toml`                                                   |
+| `ty`         | Types in the Python scripts                                | `pyproject.toml`                                                   |
+| `uv`         | Packages from PyPI, when a Python script needs one         | `pyproject.toml`                                                   |
+| `shfmt`      | Shell formatting                                           | `.editorconfig`                                                    |
+| `typos`      | Spelling in code and docs                                  | `.typos.toml`                                                      |
+| `vale` 3.29+ | Prose in the Markdown files and commit messages            | `.vale.ini`, `.vale-commit.ini`, `.github/styles/`                 |
+| `gitleaks`   | Leaked secrets (`just lint-secrets`)                       | `.gitleaks.toml`                                                   |
+| `git-cliff`  | The changelog                                              | `cliff.toml`                                                       |
+| `prek`       | Git hooks                                                  | `prek.toml`                                                        |
+| `hadolint`   | The Containerfile                                          | none                                                               |
+| `oxfmt`      | JSON formatting                                            | `.oxfmtrc.json`                                                    |
+| `oxlint`     | JavaScript and TypeScript (none yet)                       | `.oxlintrc.json`                                                   |
+| `ls-lint`    | File and directory names                                   | `.ls-lint.yml`                                                     |
+| `podman`     | Building the image (`just build-container` only)           | `Containerfile`, `.dockerignore`                                   |
 
 `.editorconfig`, `.gitattributes`, `.rumdl.toml` and `.shellcheckrc` set the formatting
 and lint rules for the whole repository.
@@ -39,20 +43,20 @@ and lint rules for the whole repository.
 
 Run `just` to list every recipe. The ones you use most:
 
-| Recipe                     | What it does                                                                |
-| -------------------------- | --------------------------------------------------------------------------- |
-| `just check`               | Format check, every linter, and the tests                                   |
-| `just fmt`                 | Format Rust, Markdown, shell, and YAML                                      |
-| `just lint`                | Clippy, rumdl, shellcheck, ryl, typos, cargo-deny and Vale                  |
-| `just test`                | All tests. They use a scripted model, so no credentials or network          |
-| `just run -p "..." --yolo` | Run buu with arguments                                                      |
-| `just lint-prose`          | Lint the prose with Vale. Add `--minAlertLevel=suggestion` to see more      |
-| `just hooks-install`       | Install the git hooks                                                       |
-| `just acceptance`          | Live check against a real provider. It makes real API calls and needs a key |
-| `just startup`             | Time an agent build and one scripted run (release build)                    |
-| `just bench-tui`           | Time the first frame and the first keystroke of the UI (release build)      |
-| `just lint-secrets`        | Scan the working tree for secrets. `secrets-history` scans the history      |
-| `just changelog`           | Write `CHANGELOG.md`                                                        |
+| Recipe                     | What it does                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `just check`               | Format check, every linter, and the tests                                      |
+| `just fmt`                 | Format Rust, Markdown, shell, and YAML                                         |
+| `just lint`                | Clippy, ast-grep, rumdl, shellcheck, ruff, ty, ryl, typos, cargo-deny and Vale |
+| `just test`                | All tests. They use a scripted model, so no credentials or network             |
+| `just run -p "..." --yolo` | Run buu with arguments                                                         |
+| `just lint-prose`          | Lint the prose with Vale. Add `--minAlertLevel=suggestion` to see more         |
+| `just hooks-install`       | Install the git hooks                                                          |
+| `just acceptance`          | Live check against a real provider. It makes real API calls and needs a key    |
+| `just startup`             | Time an agent build and one scripted run (release build)                       |
+| `just bench-tui`           | Time the first frame and the first keystroke of the UI (release build)         |
+| `just lint-secrets`        | Scan the working tree for secrets. `secrets-history` scans the history         |
+| `just changelog`           | Write `CHANGELOG.md`                                                           |
 
 ## Project layout
 
@@ -68,8 +72,10 @@ crates/         the code. A crate has src/, and tests/ for its integration tests
 scripts/        acceptance.sh (live check), install.sh (installer) and vale-hook.sh
                 (prek hooks)
 Containerfile   the container image, with .dockerignore as its build context
-docs/           PLAN.md (plan and status), findings.md (SDK notes), adr/, rfc/,
-                diagrams/ and references/ (notes and source material)
+docs/           ARCHITECTURE.md (components and invariants), INTERFACES.md (the
+                contracts for users, scripts and editors), PLAN.md (plan and status),
+                findings.md (SDK notes), adr/, rfc/, diagrams/ and references/
+                (notes and source material)
 .github/        Workflows, Dependabot config, CODEOWNERS, and the Vale styles directory
 ```
 
@@ -163,7 +169,7 @@ run offline and work without an API key.
 
 `just acceptance` is the one live check. It builds a scratch repo with a failing test,
 asks buu to fix it, then resumes the session. It needs `ANTHROPIC_API_KEY` (or AWS
-credentials with `BUU_MODEL=bedrock/...`) and costs real API calls.
+credentials with `BUU_HARNESS_MODEL=bedrock/...`) and costs real API calls.
 
 Test binaries embed the checkout's path (`CARGO_MANIFEST_DIR`). After you move the
 repository, run `touch crates/*/tests/*.rs`. Otherwise the fixture tests fail.
@@ -174,7 +180,7 @@ Install them with `just hooks-install`. prek runs these hooks:
 
 - On commit, prek runs file checks (large files, case conflicts, shebangs, merge
   markers, TOML and YAML syntax, private keys, final newlines, line endings,
-  trailing whitespace), `gitleaks`, `cargo fmt`, `cargo clippy`, `rumdl`, `ryl`,
+  trailing whitespace), `gitleaks`, `cargo fmt`, `cargo clippy`, `ast-grep`, `ruff`, `ty`, `rumdl`, `ryl`,
   `shellcheck`, `shfmt`, `hadolint`, `typos`, and Vale on the Markdown files you changed.
 - On `commit-msg`, Vale checks the message (next section).
 - On push, it runs `cargo deny check` and `cargo test`.
@@ -243,8 +249,9 @@ so they show up but do not block.
   every file in the tree, about ten times slower.
 - **Ignored paths.** `target/`, `.agent/`, the styles directory, `tests/fixtures/`,
   `CHANGELOG.md`, `docs/notes.md`, the `contrib/` directory and the web clippings. Also
-  the rule files that agent plugins install: `.kiro/steering/ponytail.md`,
-  `.agents/rules/ponytail.md` and `.github/copilot-instructions.md`.
+  `.kiro/steering/`, `.github/copilot-instructions.md`, and the local directories that
+  `.gitignore` lists: `.claude/`, `.agents/`, `.codex/`, `.crush/`, `.venv/`, `worktrees/` and
+  `.worktrees/`. Vale does not read `.gitignore`.
 - **Web clippings.** Every file in `docs/references/` is a copy of an article or a
   paper. Vale and `typos` skip them, because the prose is not
   the project's. `rumdl` still checks their layout. Name a clipping in kebab-case, keep
