@@ -1,5 +1,5 @@
 //! Agent Client Protocol (ACP) front end: JSON-RPC 2.0 over stdin and stdout,
-//! one message per line. An editor starts buu with `--acp` and drives it.
+//! one message per line. An editor starts buu with `buu acp` and drives it.
 //! <https://agentclientprotocol.com/protocol/overview>
 //!
 //! Covered: `initialize`, `session/new`, `session/load`, `session/prompt`,

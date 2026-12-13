@@ -1,4 +1,4 @@
-# buu agent profile. Copy it to ~/.config/buu/agents/ and start it with `buu --agent buu`.
+# buu agent profile. Copy it to ~/.config/buu/agents/ and start it with `buu --agent coder`.
 # A key here replaces the same key of config.toml. No profile sets `model`, so yours stays.
 
 description = "Everyday coding work: small changes, tested before the report"

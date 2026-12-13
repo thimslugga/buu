@@ -7,13 +7,12 @@ use buu_agent::driver::new_session_id;
 use buu_agent::{AgentDriver, Approval, DriverOptions, exit, service};
 use buu_config::config::{self, Config};
 use buu_config::sessions;
-use clap::Parser;
 use tokio::sync::mpsc;
 
 const DEFAULT_ANTHROPIC_MODEL: &str = "anthropic/claude-opus-5-5";
 
 fn main() {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse_checked(std::env::args_os()).unwrap_or_else(|e| e.exit());
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -140,8 +139,8 @@ fn driver_options(
     let skill_dirs = config::skill_dirs(skill_dirs, config::user_skills_dir(), &cwd);
     Ok(DriverOptions {
         model,
-        effort: cli.effort.clone().or(cfg.effort.clone()),
-        sessions: !cli.no_session,
+        effort: cli.model_effort.clone().or(cfg.effort.clone()),
+        sessions: !cli.ephemeral_session,
         session_id: Some(session_id),
         mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
         skill_dirs,
@@ -214,8 +213,8 @@ async fn serve_acp(mut cli: Cli, cfg: Config) -> i32 {
 
 /// Checks that `id` names a session saved in the working directory.
 fn check_saved_session(cli: &Cli, id: &str) -> Result<(), String> {
-    if cli.no_session {
-        return Err("sessions are off (--no-session); nothing to load".to_owned());
+    if cli.ephemeral_session {
+        return Err("sessions are off (--ephemeral-session); nothing to load".to_owned());
     }
     // The id becomes a directory name. It must not lead anywhere else.
     let plain = !id.is_empty()

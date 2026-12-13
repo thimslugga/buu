@@ -15,7 +15,6 @@ version = "0.1.0"
 authors = ["Adam Kaminski <adam@adamkaminski.com>"]
 repository = "https://github.com/thimslugga/buu"
 documentation = "https://github.com/thimslugga/buu"
-homepage = "https://github.com/thimslugga/buu"
 readme = "README.md"
 license = "Apache-2.0"
 exclude = ["/.github/", "/ci/", "/scripts/"]
@@ -48,12 +47,10 @@ buu-acp = { path = "crates/extend/buu-acp" }
 buu-agent = { path = "crates/buu-agent" }
 buu-config = { path = "crates/core/buu-config" }
 buu-tui = { path = "crates/buu-tui" }
-anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 futures = "0.3.34"
 ratatui = "0.30.2"
-ratatui-textarea = "0.9.5"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

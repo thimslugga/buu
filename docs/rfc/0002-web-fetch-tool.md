@@ -191,7 +191,7 @@ Other parts of the design:
    `SYSTEM_PROMPT`, `BASE_TOOLS`, `base_prompt` and the `unknown tool` error text.
 5. Add the `sandbox_offline` rule in `crates/buu-cli/src/main.rs`, the `url` key in
    `buu-tui`, and the `fetch` kind in `buu-acp`.
-6. Add `"web_fetch"` to `builtin_tools` in `contrib/agents/buu.toml`, `default.toml`,
+6. Add `"web_fetch"` to `builtin_tools` in `contrib/agents/coder.toml`, `default.toml`,
    `implementer.toml`, `researcher.toml` and `planner.toml`. Update the list of valid
    names in the `the_example_profiles_load` test.
 7. Update the tool list, the approvals table, the `builtin_tools` line and the Cedar

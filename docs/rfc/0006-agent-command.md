@@ -78,7 +78,7 @@ Non-goals:
 6. If the profile does not exist or does not parse, buu shows the error and the
    profiles that exist. The old agent goes on.
 
-7. With `--no-session`, a rebuild loses the conversation. buu then refuses the switch
+7. With `--ephemeral-session`, a rebuild loses the conversation. buu then refuses the switch
    and says why.
 
 A profile file with the name `off.toml` cannot be selected with `/agent`. `--agent off`

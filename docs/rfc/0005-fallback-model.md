@@ -3,7 +3,7 @@ id: "0005"
 title: "switch to a fallback model after the main model fails"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -61,8 +61,8 @@ model = "anthropic/claude-opus-5-5"
 fallback_model = "bedrock/global.anthropic.claude-opus-5-5"
 ```
 
-`--fallback-model` and `BUU_FALLBACK_MODEL` set the key as well, in the order that
-`--model` and `BUU_MODEL` use.
+`--fallback-model` and `BUU_HARNESS_FALLBACK_MODEL` set the key as well, in the order
+that `--model` and `BUU_HARNESS_MODEL` use.
 
 1. A model call fails, and the retries of Strands are used up.
 
@@ -91,7 +91,7 @@ The fallback class:
 | Context window full, request rejected as invalid   | No         |
 | Cancel by the user, tool error, denied approval    | No         |
 
-With `--no-session`, a rebuild loses the conversation. buu then ignores the key and
+With `--ephemeral-session`, a rebuild loses the conversation. buu then ignores the key and
 says so in a notice at the start.
 
 ### Design

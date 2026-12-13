@@ -15,7 +15,7 @@ The first ideas on this list are built:
 - Project instructions from parent directories. Inside a git repository, buu loads the
   `AGENTS.md` files from the repository root down to the working directory. It also
   loads a user's own `AGENTS.local.md` files.
-- ACP support, first milestone. `buu --acp` serves the Agent Client Protocol for
+- ACP support, first milestone. `buu acp` serves the Agent Client Protocol for
   editors. [What is left](#acp-support)
 
 The idea that remains waits for a need: request identifiers in RPC when a client asks for

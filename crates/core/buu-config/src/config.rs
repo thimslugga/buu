@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "buu",
+                "coder",
                 "default",
                 "implementer",
                 "planner",

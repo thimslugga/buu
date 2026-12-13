@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
 
 /// A small terminal coding agent on the Strands Rust harness.
 #[expect(
@@ -12,6 +13,9 @@ use clap::Parser;
 #[derive(Debug, Parser)]
 #[command(name = "buu", version, about)]
 pub struct Cli {
+    #[command(subcommand)]
+    pub command: Option<Sub>,
+
     /// Prompt. With no prompt on a terminal, starts the interactive UI.
     pub prompt: Vec<String>,
 
@@ -26,10 +30,6 @@ pub struct Cli {
     /// RPC mode: JSON lines over stdin and stdout.
     #[arg(long)]
     pub rpc: bool,
-
-    /// ACP mode: serve the Agent Client Protocol over stdin and stdout, for editors.
-    #[arg(long, conflicts_with_all = ["print", "json", "rpc", "continue_last", "resume", "prompt"])]
-    pub acp: bool,
 
     /// Continue the most recent session in this directory.
     #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
@@ -48,53 +48,65 @@ pub struct Cli {
     pub tree: bool,
 
     /// Do not save the session.
-    #[arg(long)]
-    pub no_session: bool,
+    #[arg(long, global = true)]
+    pub ephemeral_session: bool,
 
     /// Model, as `provider/name`.
-    #[arg(short, long, env = "BUU_MODEL")]
+    #[arg(short, long, global = true, env = "BUU_HARNESS_MODEL")]
     pub model: Option<String>,
 
     /// Reasoning effort of the model. The default is `auto`: the level the model's vendor uses.
     #[arg(
         long,
-        env = "BUU_EFFORT",
+        global = true,
+        env = "BUU_HARNESS_MODEL_EFFORT_LEVEL",
         value_name = "LEVEL",
         value_parser = ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
     )]
-    pub effort: Option<String>,
+    pub model_effort: Option<String>,
 
     /// Run tools without asking. Required for shell and edits in print and JSON modes.
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub yolo: bool,
 
     /// Run shell commands in bubblewrap (read-only except the project directory).
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub sandbox: bool,
 
     /// JSON file listing MCP servers.
-    #[arg(long, value_name = "FILE")]
+    #[arg(long, global = true, value_name = "FILE")]
     pub mcp: Option<PathBuf>,
 
     /// Cedar policy file: every tool call must be permitted by it
-    #[arg(long, value_name = "FILE")]
+    #[arg(long, global = true, value_name = "FILE")]
     pub policy: Option<PathBuf>,
 
     /// Extra skills directory (repeatable).
-    #[arg(long = "skills", value_name = "DIR")]
+    #[arg(long = "skills", global = true, value_name = "DIR")]
     pub skills: Vec<PathBuf>,
 
     /// Directory of command-line tool definitions (`*.toml`). Repeat to add more directories.
-    #[arg(long = "tools", value_name = "DIR")]
+    #[arg(long = "tools", global = true, value_name = "DIR")]
     pub tools: Vec<PathBuf>,
 
     /// Config file (default: ~/.config/buu/config.toml).
-    #[arg(long, value_name = "FILE")]
+    #[arg(
+        long,
+        global = true,
+        env = "BUU_HARNESS_CONFIG_FILE",
+        value_name = "FILE"
+    )]
     pub config: Option<PathBuf>,
 
     /// Agent profile: ~/.config/buu/agents/NAME.toml, laid over the config file.
-    #[arg(long, env = "BUU_AGENT", value_name = "NAME")]
+    #[arg(long, global = true, env = "BUU_AGENT", value_name = "NAME")]
     pub agent: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+pub enum Sub {
+    /// ACP mode: serve the Agent Client Protocol over stdin and stdout, for editors.
+    Acp,
 }
 
 /// Which front end to run.
@@ -108,6 +120,28 @@ pub enum Mode {
 }
 
 impl Cli {
+    /// Parses the arguments. `acp` cannot be used with another mode or a saved session.
+    ///
+    /// # Errors
+    ///
+    /// A usage error of `clap`, for arguments that it rejects or that `acp` cannot have.
+    pub fn try_parse_checked<I, T>(args: I) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        let cli = Self::try_parse_from(args)?;
+        let other_mode =
+            cli.print || cli.json || cli.rpc || cli.continue_last || cli.resume.is_some();
+        if cli.command.is_some() && other_mode {
+            return Err(Self::command().error(
+                ErrorKind::ArgumentConflict,
+                "`acp` cannot be used with --print, --json, --rpc, --continue or --resume",
+            ));
+        }
+        Ok(cli)
+    }
+
     /// The prompt as one string.
     pub fn prompt_text(&self) -> String {
         self.prompt.join(" ")
@@ -115,7 +149,7 @@ impl Cli {
 
     /// Picks the front end. `stdin_is_tty` is passed in so this stays testable.
     pub fn mode(&self, stdin_is_tty: bool) -> Mode {
-        if self.acp {
+        if self.command == Some(Sub::Acp) {
             Mode::Acp
         } else if self.rpc {
             Mode::Rpc
@@ -134,7 +168,7 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Cli {
-        Cli::try_parse_from(std::iter::once("buu").chain(args.iter().copied())).unwrap()
+        Cli::try_parse_checked(std::iter::once("buu").chain(args.iter().copied())).unwrap()
     }
 
     #[test]
@@ -145,7 +179,7 @@ mod tests {
         assert_eq!(parse(&[]).mode(false), Mode::Print);
         assert_eq!(parse(&["--json", "hi"]).mode(true), Mode::Json);
         assert_eq!(parse(&["--rpc"]).mode(true), Mode::Rpc);
-        assert_eq!(parse(&["--acp"]).mode(false), Mode::Acp);
+        assert_eq!(parse(&["acp"]).mode(false), Mode::Acp);
     }
 
     #[test]
@@ -155,18 +189,21 @@ mod tests {
             parse(&["--agent", "planner"]).agent.as_deref(),
             Some("planner")
         );
-        assert_eq!(
-            parse(&["--acp", "--agent", "planner"]).mode(false),
-            Mode::Acp
-        );
+        assert_eq!(parse(&["acp", "--agent", "planner"]).mode(false), Mode::Acp);
+        let cli = parse(&["--agent", "planner", "acp"]);
+        assert_eq!(cli.mode(false), Mode::Acp);
+        assert_eq!(cli.agent.as_deref(), Some("planner"));
     }
 
     #[test]
     fn conflicting_flags_rejected() {
         assert!(Cli::try_parse_from(["buu", "--json", "--rpc"]).is_err());
         assert!(Cli::try_parse_from(["buu", "-c", "--resume", "x"]).is_err());
-        assert!(Cli::try_parse_from(["buu", "--acp", "--rpc"]).is_err());
-        assert!(Cli::try_parse_from(["buu", "--acp", "hi"]).is_err());
+        assert!(Cli::try_parse_checked(["buu", "--rpc", "acp"]).is_err());
+        assert!(Cli::try_parse_checked(["buu", "acp", "--rpc"]).is_err());
+        assert!(Cli::try_parse_checked(["buu", "acp", "hi"]).is_err());
+        assert!(Cli::try_parse_checked(["buu", "--resume", "x", "acp"]).is_err());
+        assert!(Cli::try_parse_checked(["buu", "--acp"]).is_err());
     }
 
     #[test]
@@ -185,12 +222,20 @@ mod tests {
 
     #[test]
     fn effort_takes_a_known_level_only() {
-        assert_eq!(parse(&[]).effort, None);
+        assert_eq!(parse(&[]).model_effort, None);
         assert_eq!(
-            parse(&["--effort", "xhigh"]).effort.as_deref(),
+            parse(&["--model-effort", "xhigh"]).model_effort.as_deref(),
             Some("xhigh")
         );
-        assert!(Cli::try_parse_from(["buu", "--effort", "bogus"]).is_err());
+        assert!(Cli::try_parse_from(["buu", "--model-effort", "bogus"]).is_err());
+    }
+
+    #[test]
+    fn the_word_acp_inside_a_prompt_is_prompt_text() {
+        let cli = parse(&["explain", "acp"]);
+        assert_eq!(cli.command, None);
+        assert_eq!(cli.prompt_text(), "explain acp");
+        assert_eq!(parse(&["-p", "acp is what"]).command, None);
     }
 
     #[test]

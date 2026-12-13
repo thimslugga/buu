@@ -64,7 +64,7 @@ templates. Features to match:
 Deliberately out of scope for v1: sub-agent swarms (the harness's single `subagent` tool is on), plan mode, permission
 pop-ups beyond a simple approve/deny, IDE integration, a web UI.
 
-After v1, `buu --acp` serves the [Agent Client Protocol for editors](PROJECT_IDEAS.md#acp-support).
+After v1, `buu acp` serves the [Agent Client Protocol for editors](PROJECT_IDEAS.md#acp-support).
 
 ## Decisions to make early
 

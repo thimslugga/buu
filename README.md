@@ -56,43 +56,42 @@ buu "fix the failing test"          # interactive TUI, with an initial prompt
 buu -p "summarise this repo" --yolo # print the answer and exit
 buu -p "..." --yolo --json          # one JSON event per line
 buu --rpc                           # JSON lines over stdin/stdout
-buu --acp                           # Agent Client Protocol, for editors
+buu acp                             # Agent Client Protocol, for editors
 buu --tools ./my-tools              # extra command-line tools
 buu --sandbox                       # shell runs in bubblewrap
 buu -c                              # continue the last session
 buu --resume a418a51d               # resume a session by id
 ```
 
-The model is `--model`, then `BUU_MODEL`, then `model` in the config file. With
+The model is `--model`, then `BUU_HARNESS_MODEL`, then `model` in the config file. With
 none set, `buu` uses Anthropic when `ANTHROPIC_API_KEY` is set, and otherwise
 the harness default (Bedrock).
 
-The reasoning effort is `--effort`, then `BUU_EFFORT`, then `effort` in the config
-file. The levels are `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and
+The reasoning effort is `--model-effort`, then `BUU_HARNESS_MODEL_EFFORT_LEVEL`, then
+`effort` in the config file. The levels are `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and
 `max`. The default is `auto`, the level the model's vendor uses. buu stops at start-up
 when the provider doesn't support the level.
 
 ### Options
 
-| Option                 | What it does                                                                 |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `--config <file>`      | Config file. The default is `~/.config/buu/config.toml`                      |
-| `--agent <name>`       | Agent profile from `~/.config/buu/agents/`. Also set by `BUU_AGENT`          |
-| `-m`, `--model <name>` | Model as `provider/name`. Also set by `BUU_MODEL`                            |
-| `--effort <level>`     | Reasoning effort of the model. Also set by `BUU_EFFORT`                      |
-| `--yolo`               | Run tools without asking. Print and JSON modes need it for `shell` and edits |
-| `-p`, `--print`        | Run the prompt, print the answer, and exit                                   |
-| `--json`               | Run the prompt, print one JSON event per line, and exit                      |
-| `--rpc`                | Read and write JSON lines on stdin and stdout                                |
-| `--acp`                | Serve the Agent Client Protocol on stdin and stdout, for editors             |
-| `-c`, `--continue`     | Continue the most recent session in this directory                           |
-| `--resume <id>`        | Resume a session by id                                                       |
-| `--list-sessions`      | List saved sessions and exit. Add `--tree` to nest forks under their parents |
-| `--no-session`         | Do not save the session                                                      |
-| `--mcp <file>`         | JSON file that lists MCP servers                                             |
-| `--skills <dir>`       | Extra skills directory. Repeat the option for more than one                  |
-| `--tools <dir>`        | Directory of command-line tools. Repeat to add more directories              |
-| `--sandbox`            | Run `shell` commands in bubblewrap                                           |
+| Option                   | What it does                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `--config <file>`        | Config file. Also set by `BUU_HARNESS_CONFIG_FILE`. The default is `~/.config/buu/config.toml` |
+| `--agent <name>`         | Agent profile from `~/.config/buu/agents/`. Also set by `BUU_AGENT`                            |
+| `-m`, `--model <name>`   | Model as `provider/name`. Also set by `BUU_HARNESS_MODEL`                                      |
+| `--model-effort <level>` | Reasoning effort of the model. Also set by `BUU_HARNESS_MODEL_EFFORT_LEVEL`                    |
+| `--yolo`                 | Run tools without asking. Print and JSON modes need it for `shell` and edits                   |
+| `-p`, `--print`          | Run the prompt, print the answer, and exit                                                     |
+| `--json`                 | Run the prompt, print one JSON event per line, and exit                                        |
+| `--rpc`                  | Read and write JSON lines on stdin and stdout                                                  |
+| `-c`, `--continue`       | Continue the most recent session in this directory                                             |
+| `--resume <id>`          | Resume a session by id                                                                         |
+| `--list-sessions`        | List saved sessions and exit. Add `--tree` to nest forks under their parents                   |
+| `--ephemeral-session`    | Do not save the session                                                                        |
+| `--mcp <file>`           | JSON file that lists MCP servers                                                               |
+| `--skills <dir>`         | Extra skills directory. Repeat the option for more than one                                    |
+| `--tools <dir>`          | Directory of command-line tools. Repeat to add more directories                                |
+| `--sandbox`              | Run `shell` commands in bubblewrap                                                             |
 
 ## Approvals
 
@@ -308,7 +307,7 @@ A bad input line gets an `error` reply and the server keeps running.
 
 ## Editors (ACP)
 
-`buu --acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com/protocol/overview),
+`buu acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com/protocol/overview),
 version 1: JSON-RPC over stdin and stdout, one message per line. An editor with ACP
 support starts buu as a subprocess. In Zed, add this to `settings.json`:
 
@@ -319,7 +318,7 @@ support starts buu as a subprocess. In Zed, add this to `settings.json`:
       "type": "custom",
       "command": "buu",
       "args": [
-        "--acp"
+        "acp"
       ],
       "env": {}
     }

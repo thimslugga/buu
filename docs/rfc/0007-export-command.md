@@ -36,7 +36,7 @@ Goals:
 - `/export` writes one Markdown file with the prompts, the answers and the tool calls.
 - The file renders well on GitHub and in an editor.
 - buu does not overwrite a file that exists.
-- The command works with `--no-session`.
+- The command works with `--ephemeral-session`.
 
 Non-goals:
 

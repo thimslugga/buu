@@ -96,7 +96,7 @@ The overlay works this way:
 1. It lists the 18 keys of `Config` in groups. A row has the key, the value and the
    source. The footer has the path of the configuration file.
 2. The sources are `default`, `config file`, `profile`, and the option or variable
-   that set the value, such as `--model` or `BUU_EFFORT`.
+   that set the value, such as `--model` or `BUU_HARNESS_MODEL_EFFORT_LEVEL`.
 3. The view-only keys are dim, and the cursor skips them.
 4. Enter on `sidebar`, `subagent`, `monty` or `todos` switches the value.
 5. Enter on `effort` or `theme` opens a second list with the allowed values. Enter
@@ -122,7 +122,7 @@ Rules for a change:
   rebuild fails, buu saves nothing and shows the error.
 - An agent rebuild waits for the end of a run, because commands run in order. It is
   the path that `/model` uses, and the conversation carries over.
-- With `--no-session`, a rebuild loses the conversation. buu then saves the key and
+- With `--ephemeral-session`, a rebuild loses the conversation. buu then saves the key and
   does not rebuild. The notice says that the change applies at the next start.
 - If the save fails, the change remains for the session, and the notice gives the error.
 - buu saves to the file that `--config` gives, or to `~/.config/buu/config.toml`. If
@@ -217,7 +217,7 @@ In `buu-cli`:
 
 - `main.rs` already knows the options, the configuration file and the profile. It calls
   `settings::describe` and passes the rows to the UI in `buu_tui::Options`. It also
-  passes the path of the configuration file and a flag for `--no-session`.
+  passes the path of the configuration file and a flag for `--ephemeral-session`.
 - The RPC, JSON and ACP front ends never send `Command::Set`. They ignore
   `UiEvent::Setting`.
 
@@ -299,7 +299,7 @@ Tests in `buu-tui`, with `TestBackend`:
 - `/config effort` prints the value, the source and the allowed values.
 - `/config protect .env` prints the view-only notice and does not write the file.
 - After `UiEvent::Setting` for `effort`, the file has the new value. With the
-  `--no-session` flag set, the UI saves and sends no `Command::Set`.
+  `--ephemeral-session` flag set, the UI saves and sends no `Command::Set`.
 
 ## Impact and migration
 
@@ -313,7 +313,7 @@ changes a key with `/config`. To roll back, revert the commit. A file that
   it. The temporary file, the second parse and the tests are the guard.
 - `/config theme x` saves, and `/theme x` does not. The user has to learn the
   difference.
-- A rebuild key changes after the current run, not at once. With `--no-session` it
+- A rebuild key changes after the current run, not at once. With `--ephemeral-session` it
   changes only at the next start.
 - A value from a profile or an option hides the saved value at the next start. The
   notice explains it, and the user can still find it confusing.
