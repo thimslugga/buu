@@ -1,0 +1,13 @@
+github.com
+raw.githubusercontent.com
+login.microsoftonline.com
+*.okta.com
+open-vsx.org
+openvsx.eclipsecontent.org
+*.signin.aws
+*.signin.aws.amazon.com
+*.awsapps.com
+*.amazonaws.com
+*.kiro.dev
+*.app.kiro.dev
+*.shortbread.aws.dev
