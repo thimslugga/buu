@@ -84,6 +84,7 @@ convention = "google"
 # Google imports: one name on a line, sorted by the full module path with no regard to
 # case. `typing` and `collections.abc` can import more than one name on a line.
 [tool.ruff.lint.isort]
+known-first-party = ["skill_check"]
 force-single-line = true
 force-sort-within-sections = true
 case-sensitive = false
@@ -93,6 +94,8 @@ single-line-exclusions = ["typing", "collections.abc"]
 # ty checks the types.
 [tool.ty.environment]
 python-version = "3.12"
+# The scripts import the packages next to them, such as skill_check.
+extra-paths = ["scripts"]
 
 [tool.ty.src]
 include = ["scripts", "crates/*/tests/fixtures"]
