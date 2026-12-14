@@ -109,6 +109,7 @@ impl App {
         self.mcp = info.mcp;
         self.skills = info.skills;
         self.todos.clear();
+        self.lsp.clear();
         self.config.rows = info.settings;
         self.config.agent = info.name;
         self.refresh_config();

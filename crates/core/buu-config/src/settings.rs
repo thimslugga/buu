@@ -101,11 +101,13 @@ const KEYS: &[Key] = &[
     key("skills", "view only", None, ""),
     key("instructions", "view only", None, ""),
     key("description", "view only", None, ""),
+    key("lsp", "view only", None, ""),
 ];
 
 fn text(value: &toml::Value) -> String {
     match value {
         toml::Value::String(s) => s.clone(),
+        toml::Value::Table(t) => t.keys().cloned().collect::<Vec<_>>().join(", "),
         toml::Value::Array(items) => items.iter().map(text).collect::<Vec<_>>().join(", "),
         other => other.to_string(),
     }
@@ -277,8 +279,9 @@ mod tests {
             sidebar: _,
             builtin_tools: _,
             description: _,
+            lsp: _,
         } = Config::default();
-        assert_eq!(KEYS.len(), 18);
+        assert_eq!(KEYS.len(), 19);
         // Each key is a field: Config rejects an unknown one.
         for k in KEYS {
             let line = format!("{} = {}\n", k.name, sample(k));
@@ -289,6 +292,7 @@ mod tests {
     fn sample(k: &Key) -> &'static str {
         match k.name {
             "skills" | "sandbox_rw" | "protect" | "builtin_tools" => "[]",
+            "lsp" => "{}",
             "sandbox" | "sandbox_offline" | "sidebar" | "subagent" | "monty" | "todos" => "true",
             _ => "\"x\"",
         }
@@ -313,7 +317,7 @@ mod tests {
         assert_eq!(row("sidebar").source, Source::Default);
         assert_eq!(row("protect").value, ".env, .git");
         assert!(row("protect").kind.is_none());
-        assert_eq!(rows.len(), 18);
+        assert_eq!(rows.len(), 19);
     }
 
     #[test]

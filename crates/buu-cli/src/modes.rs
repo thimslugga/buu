@@ -59,6 +59,7 @@ pub async fn run_oneshot(
                 | UiEvent::Usage { .. }
                 | UiEvent::Todos { .. }
                 | UiEvent::Setting { .. }
+                | UiEvent::Lsp { .. }
                 | UiEvent::AgentSwitched { .. } => {}
             }
         }

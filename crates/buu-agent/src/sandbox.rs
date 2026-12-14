@@ -208,6 +208,7 @@ impl Plugin for SandboxPlugin {
 /// enforces path protection for every tool, in the right order.
 pub struct SandboxExtension(pub ShellSandbox, pub Option<Protect>);
 
+#[strands::async_trait]
 impl Extension for SandboxExtension {
     fn name(&self) -> &'static str {
         "sandbox"

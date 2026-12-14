@@ -6,6 +6,7 @@ pub mod driver;
 pub mod exit;
 pub mod export;
 pub mod extension;
+pub mod lsp;
 pub mod models;
 pub mod protect;
 pub mod sandbox;

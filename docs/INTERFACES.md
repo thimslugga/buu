@@ -137,26 +137,27 @@ Scripts can depend on these codes.
 Each key is optional. buu rejects an unknown key. An agent profile takes the same
 keys.
 
-| Key               | Type             | Default                              |
-| ----------------- | ---------------- | ------------------------------------ |
-| `model`           | string           | See "Environment variables"          |
-| `model_effort`    | string           | `auto`                               |
-| `instructions`    | string           | none                                 |
-| `approval`        | `ask` or `off`   | `ask`                                |
-| `builtin_tools`   | list of strings  | `read`, `write`, `edit` and `shell`  |
-| `subagent`        | boolean          | `true`                               |
-| `monty`           | boolean          | `true`                               |
-| `todos`           | boolean          | `true`                               |
-| `mcp_servers`     | path             | none                                 |
-| `skills`          | list of paths    | empty                                |
-| `policy`          | path             | none                                 |
-| `protect`         | list of strings  | empty                                |
-| `sandbox`         | boolean          | `false`                              |
-| `sandbox_offline` | boolean          | `false`                              |
-| `sandbox_rw`      | list of paths    | empty                                |
-| `theme`           | string           | `default`                            |
-| `sidebar`         | boolean          | `true`                               |
-| `description`     | string           | none. For an agent profile           |
+| Key               | Type            | Default                                                                                                |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------ |
+| `model`           | string          | See "Environment variables"                                                                            |
+| `model_effort`    | string          | `auto`                                                                                                 |
+| `instructions`    | string          | none                                                                                                   |
+| `approval`        | `ask` or `off`  | `ask`                                                                                                  |
+| `builtin_tools`   | list of strings | `read`, `write`, `edit` and `shell`                                                                    |
+| `subagent`        | boolean         | `true`                                                                                                 |
+| `monty`           | boolean         | `true`                                                                                                 |
+| `todos`           | boolean         | `true`                                                                                                 |
+| `mcp_servers`     | path            | none                                                                                                   |
+| `skills`          | list of paths   | empty                                                                                                  |
+| `policy`          | path            | none                                                                                                   |
+| `protect`         | list of strings | empty                                                                                                  |
+| `sandbox`         | boolean         | `false`                                                                                                |
+| `sandbox_offline` | boolean         | `false`                                                                                                |
+| `sandbox_rw`      | list of paths   | empty                                                                                                  |
+| `theme`           | string          | `default`                                                                                              |
+| `sidebar`         | boolean         | `true`                                                                                                 |
+| `description`     | string          | none. For an agent profile                                                                             |
+| `lsp`             | table of tables | empty. One `[lsp.NAME]` table for each language server: `command`, `args`, `language` and `extensions` |
 
 ## Tools of the model
 
@@ -169,6 +170,7 @@ keys.
 | `subagent`                 | No             | `subagent = false`        |
 | `programmatic_tool_caller` | No             | `monty = false`           |
 | `todo_write`               | No             | `todos = false`           |
+| `lsp_diagnostics`          | No             | no `[lsp.NAME]` table     |
 
 Tools also come from the MCP servers of `mcp_servers` and from the command-line tool
 definitions. Each of those tools needs approval. A call that a helper agent or a Monty
@@ -186,6 +188,7 @@ events. Each object has a `type` field.
 | `tool_end`       | `id`, `name`, `ok`, `output`, `diff` for a `write` or `edit` that worked, and `parent` for a nested call   | No         |
 | `usage`          | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                            | No         |
 | `todos`          | `items`: a list of `content`, `active_form` and `status`                                                   | No         |
+| `lsp`            | `servers`: the names of the language servers that run                                                      | No         |
 | `agent_switched` | `info`: the profile, its description, model, theme, sidebar, MCP servers, skills and the rows of `/config` | No         |
 | `setting`        | `key`, `value`                                                                                             | No         |
 | `notice`         | `message`                                                                                                  | No         |

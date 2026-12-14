@@ -965,6 +965,7 @@ name = "buu-agent"
 version = "0.1.0"
 dependencies = [
  "buu-config",
+ "buu-lsp",
  "futures",
  "reqwest",
  "serde",
@@ -1007,6 +1008,15 @@ dependencies = [
  "tempfile",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "buu-lsp"
+version = "0.1.0"
+dependencies = [
+ "buu-config",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

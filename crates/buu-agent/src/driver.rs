@@ -132,7 +132,13 @@ fn base_tools(chosen: Option<&[String]>) -> strands::Result<(Vec<BuiltinToolName
 /// Tools that never need approval. `subagent` and `programmatic_tool_caller` only
 /// start other tool calls, and each of those goes through the approval itself.
 /// `todo_write` changes only the model's own task list.
-const NO_APPROVAL_TOOLS: &[&str] = &["read", SUBAGENT_TOOL, MONTY_TOOL, TODO_TOOL];
+const NO_APPROVAL_TOOLS: &[&str] = &[
+    "read",
+    SUBAGENT_TOOL,
+    MONTY_TOOL,
+    TODO_TOOL,
+    crate::lsp::TOOL,
+];
 
 const SUBAGENT_TOOL: &str = "subagent";
 const MONTY_TOOL: &str = "programmatic_tool_caller";
@@ -249,6 +255,8 @@ pub enum UiEvent {
     Notice { message: String },
     /// A setting changed in the running agent. A front end can save it. Not terminal.
     Setting { key: String, value: String },
+    /// The language servers that run, by name. Not terminal.
+    Lsp { servers: Vec<String> },
     /// The agent profile changed. Not terminal.
     AgentSwitched { info: crate::service::AgentInfo },
 }
@@ -1061,6 +1069,9 @@ impl AgentDriver {
     ///
     /// Returns an error when the agent fails to flush its state.
     pub async fn shutdown(mut self) -> strands::Result<()> {
+        for extension in &self.opts.extensions {
+            extension.shutdown().await;
+        }
         self.agent.shutdown().await
     }
 }
@@ -1129,6 +1140,13 @@ async fn build_agent(
     }
     if opts.subagent {
         tools.push(BuiltinToolName::Subagent);
+    }
+    let sink: crate::extension::EventSink = {
+        let activity = activity.clone();
+        Arc::new(move |event| activity.send(event))
+    };
+    for extension in &opts.extensions {
+        extension.on_events(sink.clone());
     }
     let ext_tools: Vec<_> = opts.extensions.iter().flat_map(|e| e.tools()).collect();
     let mut ext_plugins: Vec<_> = opts.extensions.iter().flat_map(|e| e.plugins()).collect();

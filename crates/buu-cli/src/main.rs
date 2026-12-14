@@ -447,13 +447,35 @@ fn extensions(
         let rw = buu_agent::sandbox::expand_rw(&cfg.sandbox_rw, home.as_deref());
         let sb = buu_agent::sandbox::ShellSandbox::new(bwrap, cwd, rw, &protect, &cfg.protect)
             .offline(cfg.sandbox_offline);
+        // A language server runs in the same sandbox as `shell`.
+        let shell_box = sb.clone();
+        let wrap: buu_agent::lsp::Wrap = std::sync::Arc::new(move |c| shell_box.wrap(c));
+        extensions.extend(lsp_extension(cfg, Some(wrap)));
         // The sandbox extension also enforces `protect`, in the right order.
         let guard = (!cfg.protect.is_empty()).then_some(protect);
         extensions.push(std::sync::Arc::new(buu_agent::sandbox::SandboxExtension(
             sb, guard,
         )));
     }
+    if !sandbox_on {
+        extensions.extend(lsp_extension(cfg, None));
+    }
     Ok(extensions)
+}
+
+/// The language server extension, when the config lists a server.
+fn lsp_extension(
+    cfg: &Config,
+    wrap: Option<buu_agent::lsp::Wrap>,
+) -> Option<std::sync::Arc<dyn buu_agent::Extension>> {
+    let root = std::env::current_dir().unwrap_or_default();
+    let protect = buu_agent::protect::Protect::new(
+        cfg.protect.clone(),
+        root.clone(),
+        std::env::var_os("HOME").map(PathBuf::from),
+    );
+    buu_agent::lsp::LspExtension::new(cfg.lsp.clone(), root, protect, wrap)
+        .map(|e| std::sync::Arc::new(e) as std::sync::Arc<dyn buu_agent::Extension>)
 }
 
 /// Names of the MCP servers and of the skills, for the sidebar of the interactive UI.

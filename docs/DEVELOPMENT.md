@@ -64,6 +64,7 @@ Run `just` to list every recipe. The ones you use most:
 Cargo.toml      the workspace: package fields, lints and dependency versions
 crates/         the code. A crate has src/, and tests/ for its integration tests
   core/buu-config/  config file, agent profiles, instruction files, session directories
+  core/buu-lsp/     a client for language servers, for their diagnostics
   buu-agent/        the agent on the Strands harness, its service and the extensions
   buu-tui/          the interactive terminal UI
   extend/buu-acp/   the Agent Client Protocol front end, for editors
@@ -79,7 +80,7 @@ docs/           ARCHITECTURE.md (components and invariants), INTERFACES.md (the
 .github/        Workflows, Dependabot config, CODEOWNERS, and the Vale styles directory
 ```
 
-The dependencies go one way: `buu-config`, then `buu-agent`, then `buu-tui` and
+The dependencies go one way: `buu-config`, then `buu-lsp`, then `buu-agent`, then `buu-tui` and
 `buu-acp`, then `buu-cli`. Only `buu-agent` has `strands` and `strands-harness` in its
 dependencies, and the compiler then rejects a Strands type in a front end. `buu-cli`
 and `buu-acp` have `strands` as a dev-dependency, because their tests use the scripted
@@ -108,6 +109,9 @@ optional front ends.
 | `buu-agent`  | `protect.rs`      | The path-protection plugin                                                           |
 | `buu-agent`  | `sandbox.rs`      | Wraps `shell` commands in bubblewrap                                                 |
 | `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                          |
+| `buu-lsp`    | `client.rs`       | The client: handshake, file text, diagnostics, shutdown                              |
+| `buu-lsp`    | `frame.rs`        | The `Content-Length` framing of the messages                                         |
+| `buu-agent`  | `lsp.rs`          | The extension: the hook after `write` and `edit`, and the `lsp_diagnostics` tool     |
 | `buu-config` | `config.rs`       | `config.toml`, agent profiles and the XDG paths                                      |
 | `buu-config` | `instructions.rs` | `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`     |
 | `buu-config` | `settings.rs`     | The table of config keys, where each value comes from, and saving a key to the file  |

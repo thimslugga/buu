@@ -1,0 +1,7 @@
+# Python: lint and type findings from ruff.
+# Add the table to config.toml.
+[lsp.ruff]
+command = "ruff"
+args = ["server"]
+language = "python"
+extensions = ["py", "pyi"]

@@ -67,7 +67,7 @@ that users, scripts and editors depend on, and
  driver, and starts one front end.
 ```
 
-The crates depend on each other in one direction: `buu-config`, then `buu-agent`,
+The crates depend on each other in one direction: `buu-config`, then `buu-lsp`, then `buu-agent`,
 then `buu-tui` and `buu-acp`, then `buu-cli`.
 
 ---
@@ -110,6 +110,14 @@ Credentials come from the environment and are not part of the configuration.
   forks), and `settings` (the table of keys, the source of each value, and saving a
   key to the file).
 - **Depends on:** the file system. It has no async code and no Strands type.
+
+### `buu-lsp`
+
+- **Responsibility:** talk to a language server and collect its diagnostics.
+- **Exposes:** `Client` (start a server, send the text of a file, read the latest
+  diagnostics, shut down) and `format_diagnostics`.
+- **Depends on:** `buu-config` for the `LspServer` type, and `tokio`. It has no
+  Strands type.
 
 ### `buu-agent`
 

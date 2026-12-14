@@ -121,6 +121,7 @@ impl Plugin for ProtectPlugin {
 /// The extension that installs the protection hook.
 pub struct ProtectExtension(pub Protect);
 
+#[strands::async_trait]
 impl Extension for ProtectExtension {
     fn name(&self) -> &'static str {
         "protect"

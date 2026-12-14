@@ -1,0 +1,7 @@
+# Rust: errors of the compiler through rust-analyzer. It can take long to be ready on a large project.
+# Add the table to config.toml.
+[lsp.rust-analyzer]
+command = "rust-analyzer"
+args = []
+language = "rust"
+extensions = ["rs"]

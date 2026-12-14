@@ -104,7 +104,7 @@ A Python script that needs a package gets it through `uv`: add it to the `dev` g
   Strands types. Strands types live in `buu-agent`. Do not add `strands` or
   `strands-harness` to the dependencies of another crate. The tests of `buu-cli` and
   `buu-acp` use `strands` as a dev-dependency for the scripted model.
-- Dependencies between the crates go one way: `buu-config`, then `buu-agent`, then
+- Dependencies between the crates go one way: `buu-config`, then `buu-lsp`, then `buu-agent`, then
   `buu-tui` and `buu-acp`, then `buu-cli`. A front end does not depend on another front end.
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
   `protect` check and the command wrapping in one hook for that reason.

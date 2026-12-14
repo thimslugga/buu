@@ -1,0 +1,7 @@
+# TypeScript and JavaScript: findings of typescript-language-server.
+# Add the table to config.toml.
+[lsp.typescript]
+command = "typescript-language-server"
+args = ["--stdio"]
+language = "typescript"
+extensions = ["ts", "tsx", "js", "jsx"]

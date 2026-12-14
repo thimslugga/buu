@@ -158,7 +158,17 @@ impl Client {
 - It reads `textDocument/publishDiagnostics` and stores the latest list for each file.
 - It answers each request of the server with an empty result. A server that requests its configuration then does not wait.
 - `Config` in `buu-config` gets `lsp: BTreeMap<String, LspServer>`, and it rejects an
-  unknown key in a server table.
+  unknown key in a server table. `LspServer` is the one type for the server table, and
+  `buu-lsp` takes it from `buu-config`, so the crate has no `ServerConfig` of its own.
+  `LspServer::handles` picks the server for a path. `Client::connect` takes the language
+  id as a fourth argument, and `Client::shutdown` takes `&self`. `Client::is_closed`
+  tells that a server exited.
+- `Extension` gets `on_events` and `shutdown`. The driver gives each extension a sink for
+  `UiEvent`s, and it calls `shutdown` at the end. The new `UiEvent::Lsp { servers }`
+  feeds the sidebar. The plugin has the hook, and its `get_tools` gives the tool.
+- The hook is an async `AfterToolCallEvent` hook. It adds a text block to the result
+  with `result_mut`, and it does not read the diff that the activity hook makes.
+- A server that exits during a call gives the notice and no `not ready` line.
 - `crates/buu-agent/src/lsp.rs` has an `Extension`. Its plugin adds an
   `AfterToolCallEvent` hook that changes the result of `write` and `edit`, and its tool
   is `lsp_diagnostics`. `lsp_diagnostics` joins `NO_APPROVAL_TOOLS`.

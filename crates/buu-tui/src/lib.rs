@@ -165,6 +165,8 @@ pub struct App {
     /// Names of the MCP servers and the skills, for the sidebar.
     pub mcp: Vec<String>,
     pub skills: Vec<String>,
+    /// The language servers that run, for the sidebar.
+    pub lsp: Vec<String>,
     /// The model's to-do list, for the sidebar.
     pub todos: Vec<Todo>,
     /// Name of the working directory, and its git branch.
@@ -213,6 +215,7 @@ impl App {
             stats: Stats::default(),
             mcp: Vec::new(),
             skills: Vec::new(),
+            lsp: Vec::new(),
             todos: Vec::new(),
             project: String::new(),
             branch: None,
@@ -400,6 +403,7 @@ impl App {
             }
             UiEvent::Todos { items } => self.todos = items,
             UiEvent::Setting { key, value } => self.setting_applied(&key, &value),
+            UiEvent::Lsp { servers } => self.lsp = servers,
             UiEvent::AgentSwitched { info } => self.agent_switched(info),
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {

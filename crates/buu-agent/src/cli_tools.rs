@@ -45,6 +45,7 @@ const RESERVED: &[&str] = &[
     "web_search",
     "programmatic_tool_caller",
     "subagent",
+    "lsp_diagnostics",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -188,6 +189,7 @@ async fn run(
 /// Extension wrapping the loaded tools.
 pub struct CliToolsExtension(pub Vec<FunctionTool>);
 
+#[strands::async_trait]
 impl Extension for CliToolsExtension {
     fn name(&self) -> &'static str {
         "cli-tools"

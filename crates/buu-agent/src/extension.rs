@@ -6,9 +6,15 @@
 use std::sync::Arc;
 
 use strands::Plugin;
+
+use crate::driver::UiEvent;
+
+/// Where an extension sends an event to the front end. Events only go out during a run.
+pub type EventSink = Arc<dyn Fn(UiEvent) + Send + Sync>;
 use strands::tools::ToolSource;
 
 /// A compiled-in extension.
+#[strands::async_trait]
 pub trait Extension: Send + Sync {
     /// A short name for logs and `/help`.
     fn name(&self) -> &str;
@@ -22,4 +28,11 @@ pub trait Extension: Send + Sync {
     fn plugins(&self) -> Vec<Arc<dyn Plugin>> {
         Vec::new()
     }
+
+    /// Gives the extension the sink for its events. It comes again after each rebuild
+    /// of the agent.
+    fn on_events(&self, _sink: EventSink) {}
+
+    /// Called when the driver shuts down: stop what the extension started.
+    async fn shutdown(&self) {}
 }

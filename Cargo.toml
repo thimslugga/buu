@@ -4,6 +4,7 @@
 resolver = "3"
 members = [
     "crates/core/buu-config",
+    "crates/core/buu-lsp",
     "crates/buu-agent",
     "crates/buu-tui",
     "crates/extend/buu-acp",
@@ -46,6 +47,7 @@ unwrap_used = "deny"
 buu-acp = { path = "crates/extend/buu-acp" }
 buu-agent = { path = "crates/buu-agent" }
 buu-config = { path = "crates/core/buu-config" }
+buu-lsp = { path = "crates/core/buu-lsp" }
 buu-tui = { path = "crates/buu-tui" }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }

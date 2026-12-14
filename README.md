@@ -417,6 +417,35 @@ buu warns about invalid definitions and reserves the built-in tool names.
 Command-line tools need approval and run outside the shell sandbox.
 Only install programs you trust.
 
+## Language servers
+
+buu can start language servers and add their findings to the result of `write` and
+`edit`. The model then sees a type error or a lint finding in the same step. buu starts
+only the servers that you list in `config.toml` or in an agent profile. A project file
+cannot name a program to start:
+
+```toml
+[lsp.ruff]
+command = "ruff"
+args = ["server"]
+language = "python"
+extensions = ["py", "pyi"]
+```
+
+[`contrib/lsp`](contrib/lsp) has a file for each language, with a table for `ruff`, `bash-language-server`,
+`rust-analyzer`, `typescript-language-server`, `rumdl` and `ryl`. A server starts at the
+first `write` or `edit` of a file with one of its extensions, with the working
+directory as its root. After the change, buu waits up to two seconds for the
+diagnostics of that file and adds the errors and warnings to the tool result, errors
+first, at most 20 lines. For a file without findings the result stays as it was. When
+the server is not ready in time, the result says so, and the `lsp_diagnostics` tool
+gives the latest findings later. The tool runs without an approval. The sidebar lists
+the servers that run. A server that does not start or that exits gives one notice, and
+buu does not start it again in the session. With the sandbox on, each server runs in
+bubblewrap. A path that `protect` covers does not go to a server. A server is a
+program with your rights and some servers run project code, so list only servers that
+you trust.
+
 ## Protected paths
 
 `protect` entries are paths (`~` and relative paths allowed) or bare names such

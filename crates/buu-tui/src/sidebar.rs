@@ -305,10 +305,14 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     rows.extend(stats_rows(&app.stats, w, t));
 
     // The lists share the rows that are left, above the hint on the last row.
-    let lists: Vec<(&str, &[String])> = [("MCP", &app.mcp[..]), ("Skills", &app.skills[..])]
-        .into_iter()
-        .filter(|(_, names)| !names.is_empty())
-        .collect();
+    let lists: Vec<(&str, &[String])> = [
+        ("MCP", &app.mcp[..]),
+        ("LSP", &app.lsp[..]),
+        ("Skills", &app.skills[..]),
+    ]
+    .into_iter()
+    .filter(|(_, names)| !names.is_empty())
+    .collect();
     let mut free = usize::from(inner.height).saturating_sub(rows.len() + 2);
 
     // The to-do list comes first. Beside other lists it takes at most half the rows.

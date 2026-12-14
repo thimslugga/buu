@@ -1,0 +1,7 @@
+# YAML: lint findings from ryl.
+# Add the table to config.toml.
+[lsp.ryl]
+command = "ryl"
+args = ["server"]
+language = "yaml"
+extensions = ["yaml", "yml"]

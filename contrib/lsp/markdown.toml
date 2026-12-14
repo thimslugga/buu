@@ -1,0 +1,7 @@
+# Markdown: layout findings from rumdl.
+# Add the table to config.toml.
+[lsp.rumdl]
+command = "rumdl"
+args = ["server"]
+language = "markdown"
+extensions = ["md"]

@@ -6,6 +6,29 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+/// A language server that buu starts: `[lsp.NAME]` in the config file.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LspServer {
+    /// The program to start.
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// The language id that the server expects in `textDocument/didOpen`.
+    pub language: String,
+    /// File extensions, without the dot, that the server handles.
+    pub extensions: Vec<String>,
+}
+
+impl LspServer {
+    /// True when the server handles the file at `path`.
+    pub fn handles(&self, path: &Path) -> bool {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| self.extensions.iter().any(|x| x == e))
+    }
+}
+
 /// Contents of `config.toml`. Every field is optional.
 #[derive(Debug, Default, Clone, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -48,6 +71,9 @@ pub struct Config {
     pub builtin_tools: Option<Vec<String>>,
     /// What an agent profile is for. Shown when the profile starts.
     pub description: Option<String>,
+    /// Language servers, by name. After a `write` or `edit`, buu adds their diagnostics
+    /// to the tool result.
+    pub lsp: std::collections::BTreeMap<String, LspServer>,
 }
 
 impl Config {
@@ -260,6 +286,29 @@ fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_servers_parse_and_an_unknown_key_in_a_table_is_rejected() {
+        let c = Config::parse(
+            "[lsp.ruff]\ncommand = \"ruff\"\nargs = [\"server\"]\nlanguage = \"python\"\nextensions = [\"py\", \"pyi\"]\n",
+        )
+        .unwrap();
+        let ruff = &c.lsp["ruff"];
+        assert_eq!(ruff.command, "ruff");
+        assert_eq!(ruff.args, ["server"]);
+        assert!(ruff.handles(Path::new("a/b.py")) && ruff.handles(Path::new("c.pyi")));
+        assert!(!ruff.handles(Path::new("a.pyc")));
+        assert!(
+            Config::parse(
+                "[lsp.x]\ncommand = \"x\"\nlanguage = \"y\"\nextensions = []\nflavor = 1\n"
+            )
+            .is_err()
+        );
+        assert!(
+            Config::parse("[lsp.x]\ncommand = \"x\"\n").is_err(),
+            "language and extensions are required"
+        );
+    }
 
     #[test]
     fn parses_all_fields() {

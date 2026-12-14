@@ -1,0 +1,7 @@
+# Shell: findings of ShellCheck through bash-language-server.
+# Add the table to config.toml.
+[lsp.bash]
+command = "bash-language-server"
+args = ["start"]
+language = "shellscript"
+extensions = ["sh", "bash"]
