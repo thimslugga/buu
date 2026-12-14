@@ -73,6 +73,25 @@ Thumbs.db
 # Zed
 .zed/*
 
+# Claude Code
+CLAUDE.local.md
+.claude/*
+!.claude/settings.json
+/.remember/
+/.superpowers/
+docs/superpowers/
+docs/research/
+/.scratch/
+
+# Git worktrees
+.claude/worktrees/
+.worktrees/
+worktrees/
+
+# Codex and other agents
+.codex/*
+.agents/*
+
 # Kiro
 .kiro/*
 !.kiro/agents
@@ -84,22 +103,8 @@ Thumbs.db
 !.kiro/steering
 !.kiro/workflows
 
-# Claude Code
-CLAUDE.local.md
-.claude/*
-!.claude/settings.json
-.remember/
-
-# Codex and other agents
-.codex/*
-.agents/*
-
 # Crush
 .crush/*
-
-# Git worktrees
-worktrees/
-.worktrees/
 
 # Vale downloads styles here. Track the project and commit vocabularies.
 .github/styles/*
@@ -109,4 +114,6 @@ worktrees/
 .github/styles/config/vocabularies/*
 !.github/styles/config/vocabularies/buu/
 !.github/styles/config/vocabularies/commits/
+
+# Kanban MD
 kanban/
