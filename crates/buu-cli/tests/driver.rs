@@ -1095,3 +1095,43 @@ async fn a_resumed_session_uses_the_instructions_of_the_new_run() {
         "{seen}"
     );
 }
+
+#[tokio::test]
+async fn export_writes_the_conversation_once_and_reports_each_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Arc::new(MockModel::from_turns([
+        tool_turn("t1", "shell", json!({"command": "echo hi"})),
+        MockTurn::text("done"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    let file = dir.path().join("run.md");
+    svc.commands.send(Command::Export(file.clone())).unwrap();
+    svc.commands.send(Command::Prompt("say hi".into())).unwrap();
+    svc.commands.send(Command::Export(file.clone())).unwrap();
+    svc.commands.send(Command::Export(file.clone())).unwrap();
+    svc.commands
+        .send(Command::Export(dir.path().join("no/such/dir.md")))
+        .unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    let notices: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::Notice { message } => Some(message.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices[0], "nothing to export", "{notices:?}");
+    assert!(
+        notices[1].starts_with("exported 2 messages to "),
+        "{notices:?}"
+    );
+    assert!(notices[2].contains("exists"), "{notices:?}");
+    assert!(notices[3].starts_with("export failed"), "{notices:?}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("## User\n\nsay hi") && text.contains("- `shell` echo hi (ok)"),
+        "{text}"
+    );
+    assert!(text.contains("## buu") && text.contains("done"), "{text}");
+}

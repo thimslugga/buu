@@ -50,6 +50,8 @@ pub enum Command {
     Compact,
     /// Switch to an agent profile, or to none. See `spawn_with`.
     SwitchAgent(Option<String>),
+    /// Write the conversation to a new Markdown file at this path.
+    Export(std::path::PathBuf),
     /// Change a setting of the running agent. See `AgentDriver::set`.
     Set { key: String, value: String },
     /// Flush and stop the task.
@@ -127,6 +129,7 @@ fn start(mut driver: AgentDriver, loader: Option<Loader>) -> Service {
                     Ok(()) => notice(format!("session: {}", driver.session_id())),
                     Err(e) => notice(format!("new session failed: {e}")),
                 },
+                Command::Export(path) => notice(export(&mut driver, &path).await),
                 Command::Compact => match driver.compact().await {
                     Ok(report) => notice(report),
                     Err(e) => notice(format!("compact failed: {e}")),
@@ -170,5 +173,32 @@ fn start(mut driver: AgentDriver, loader: Option<Loader>) -> Service {
         events: ev_rx,
         cancel,
         task,
+    }
+}
+
+/// Writes the conversation of `driver` to a new file at `path`. The text is for a notice.
+async fn export(driver: &mut AgentDriver, path: &std::path::Path) -> String {
+    let items = match driver.history().await {
+        Ok(items) if items.is_empty() => return "nothing to export".to_owned(),
+        Ok(items) => items,
+        Err(e) => return format!("export failed: {e}"),
+    };
+    let project = std::env::current_dir()
+        .ok()
+        .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let meta = crate::export::ExportMeta {
+        session: driver.session_id().to_owned(),
+        project,
+        model: driver.model_name(),
+        exported: crate::export::utc_text(now),
+    };
+    let (text, count) = crate::export::markdown(&items, &meta);
+    match crate::export::write_new(path, &text) {
+        Ok(()) => format!("exported {count} messages to {}", path.display()),
+        Err(e) => e,
     }
 }

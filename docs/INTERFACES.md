@@ -256,6 +256,8 @@ Other output:
 | `/fork`                | Copies the session and continues in the copy                                         |
 | `/resume ID`           | Switches to a saved session                                                          |
 | `/sessions`            | Lists the saved sessions, with forks under parents                                   |
+| `/export`              | Writes the conversation to `buu-ID.md`                                               |
+| `/export PATH`         | Writes the conversation to a new file at `PATH`                                      |
 | `/compact`             | Replaces older turns with a summary                                                  |
 | `/models`, `/model`    | Opens the list of models                                                             |
 | `/model PROVIDER/NAME` | Switches to a model by its name                                                      |

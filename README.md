@@ -162,6 +162,11 @@ start, and the notice says so.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or
 `--list-sessions --tree`) shows forks nested under their parents.
+`/export` writes the conversation to `buu-<session id>.md` in the working directory, and
+`/export <path>` writes to a path. The file has the prompts, the answers and the tool
+calls, and the output of the calls that failed. It has no diffs. buu does not overwrite
+a file that exists. Secrets from the conversation, such as command output, can end up in the file. Read
+it before you share it.
 `/compact` frees context. The model writes a summary of the older turns, and the last
 two prompts and everything after them stay word for word, each tool call with its result.
 If the summary fails or is cut off, the history stays as it was.

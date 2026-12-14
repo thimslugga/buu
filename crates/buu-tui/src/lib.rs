@@ -418,7 +418,7 @@ impl App {
     /// A tool call started. A call made inside another goes under it. Without
     /// its outer call (which should not happen) it still shows, at the top level.
     fn start_call(&mut self, id: String, name: String, input: &str, parent: Option<String>) {
-        let (summary, path) = summarize_input(input);
+        let (summary, path) = buu_agent::export::summarize_input(input);
         let call = Item::Tool {
             id,
             name,
@@ -737,28 +737,6 @@ fn find_call<'a>(items: &'a mut [Item], id: &str) -> Option<(usize, &'a mut Item
         .enumerate()
         .rev()
         .find_map(|(idx, it)| within(it, id).map(|found| (idx, found)))
-}
-
-/// A one-line description of a tool input (the command, the path, the task or the
-/// code), and the path.
-fn summarize_input(raw: &str) -> (String, Option<String>) {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return (raw.chars().take(80).collect(), None);
-    };
-    let path = v.get("path").and_then(|s| s.as_str()).map(str::to_owned);
-    for key in ["command", "path", "task", "code"] {
-        if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
-            let line = s.lines().next().unwrap_or("").chars().take(100).collect();
-            return (line, path);
-        }
-    }
-    let empty = v.as_object().is_some_and(serde_json::Map::is_empty);
-    let text = if empty {
-        String::new()
-    } else {
-        raw.chars().take(80).collect()
-    };
-    (text, path)
 }
 
 /// The branch checked out in the repository that holds `dir`. A detached HEAD
@@ -1102,6 +1080,7 @@ fn act(
             }
         }
         Action::Theme(name) => app.set_theme(name.as_deref()),
+        Action::Export(path) => send(Command::Export(export_path(&app.session, path.as_deref()))),
         Action::Agent(None) => app.open_agents(),
         Action::Agent(Some(name)) => send(App::switch_agent(&name)),
         Action::Config { key: None, .. } => app.open_config(),
@@ -1123,6 +1102,18 @@ fn act(
             app.notice(text);
         }
         Action::Message(m) => app.notice(m),
+    }
+}
+
+/// The file that `/export` writes: the given path, with `~/` for the home directory, or
+/// `buu-<session id>.md` in the working directory.
+pub fn export_path(session: &str, given: Option<&str>) -> PathBuf {
+    match given {
+        None => PathBuf::from(format!("buu-{session}.md")),
+        Some(p) => match (p.strip_prefix("~/"), std::env::var_os("HOME")) {
+            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+            _ => PathBuf::from(p),
+        },
     }
 }
 
@@ -1483,6 +1474,22 @@ mod tests {
         app.on_key(key(KeyCode::Home));
         app.on_key(key(KeyCode::Delete));
         assert_eq!(app.input, "");
+    }
+
+    #[test]
+    fn the_export_path_defaults_to_the_session_id() {
+        assert_eq!(
+            export_path("a418a51d", None),
+            PathBuf::from("buu-a418a51d.md")
+        );
+        assert_eq!(
+            export_path("x", Some("notes/run.md")),
+            PathBuf::from("notes/run.md")
+        );
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        assert_eq!(export_path("x", Some("~/run.md")), home.join("run.md"));
     }
 
     #[test]

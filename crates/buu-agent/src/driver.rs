@@ -706,6 +706,14 @@ impl AgentDriver {
         &self.session_id
     }
 
+    /// The model as the options name it, or `bedrock (default)`.
+    pub fn model_name(&self) -> String {
+        self.opts
+            .model
+            .clone()
+            .unwrap_or_else(|| "bedrock (default)".to_owned())
+    }
+
     /// The conversation so far, oldest first. On a resumed session this is what
     /// the earlier runs saved. The first call starts the agent's plugins, which
     /// is when the SDK restores the session.

@@ -3,7 +3,7 @@ id: "0007"
 title: "export a session to a Markdown file"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-13"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -103,8 +103,12 @@ Rules for the content:
   `ok` or `failed`. The short form is the one that the UI shows.
 - The output of a failed call follows in a `details` block, cut to 40 lines. The
   output of a successful call is left out.
-- A code fence around text from the conversation is longer than the longest run of
-  backticks in that text. Text that has a fence of its own then cannot end the block.
+- The fence around the output of a failed call is longer than the longest run of
+  backticks in that output. Text that has a fence of its own then cannot end the block.
+  The prompts and the answers go in as they are, so a heading in them is a heading in
+  the file.
+- The count in the notice is the number of prompts plus the number of answer texts.
+  A tool call is not a message.
 - The file ends with one newline.
 
 ### Design
@@ -131,8 +135,11 @@ Rules for the content:
 - `commands.rs` in `buu-tui` gets `Action::Export(Option<String>)`. The UI resolves
   `~` and the default name, and sends the full path.
 
-- The short form of a tool input moves from `summarize_input` in `buu-tui` to
-  `buu-agent`, and both callers use it.
+- The short form of a tool input, `summarize_input`, moves from `buu-tui` to
+  `export.rs`. Only the UI used it before, and it now uses the `buu-agent` copy.
+
+- `export.rs` also has `write_new` for the file and `utc_text` for the time, so that
+  a date crate is not a dependency. `AgentDriver` gets `model_name`.
 
 ### Tasks for the worker
 
@@ -157,7 +164,7 @@ Unit tests of `markdown`:
 
 - A conversation with a prompt, a text, a successful call and a failed call gives the
   expected file. Compare it with a snapshot.
-- A text that has a fence of three backticks gets a fence of four around it.
+- An output that has a fence of three backticks gets a fence of four around it.
 - The output of a failed call with 100 lines is cut to 40, with a line that counts the
   rest.
 - An empty list gives a count of zero.

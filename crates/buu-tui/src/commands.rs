@@ -50,6 +50,8 @@ pub enum Action {
     Theme(Option<String>),
     /// Show or hide the sidebar.
     Sidebar,
+    /// Write the conversation to a Markdown file. `None` is the default name.
+    Export(Option<String>),
     /// Open the list of agent profiles, or switch to one. `off` is no profile.
     Agent(Option<String>),
     /// Open the configuration list, show one key, or change one key.
@@ -73,6 +75,11 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("fork", "", "branch this session and continue on the copy"),
     ("resume", "<id>", "switch to a saved session"),
     ("sessions", "", "list saved sessions"),
+    (
+        "export",
+        "[path]",
+        "write the conversation to a new Markdown file",
+    ),
     (
         "compact",
         "",
@@ -255,6 +262,8 @@ pub fn parse(line: &str, dirs: &CommandDirs) -> Action {
         "models" => Action::Models,
         "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
+        "export" if args.is_empty() => Action::Export(None),
+        "export" => Action::Export(Some(args.to_owned())),
         "agent" if args.is_empty() => Action::Agent(None),
         "agent" => Action::Agent(Some(args.to_owned())),
         "config" => {
@@ -299,6 +308,15 @@ pub fn expand(template: &str, args: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_takes_an_optional_path() {
+        assert_eq!(parse("/export", &[]), Action::Export(None));
+        assert_eq!(
+            parse("/export notes/run.md", &[]),
+            Action::Export(Some("notes/run.md".into()))
+        );
+    }
 
     #[test]
     fn agent_takes_an_optional_name() {
