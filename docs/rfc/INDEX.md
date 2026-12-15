@@ -24,6 +24,7 @@ explains how to move a proposal through review.
 | [0011](0011-goal-command.md) | Work until a goal is met | draft | 2026-12-12 | thimslugga |
 | [0012](0012-btw-command.md) | Send a note to the agent during a run | draft | 2026-12-12 | thimslugga |
 | [0013](0013-start-banner.md) | Show a banner at the start of the interactive UI | draft | 2026-12-12 | thimslugga |
+| [0014](0014-syntax-tools.md) | Give the model tree-sitter tools and a syntax check | draft | 2026-12-15 | thimslugga |
 
 ## Closed
 

@@ -13,7 +13,7 @@ and `strands-harness` are pinned to the current developer preview release `=0.1.
 
 ## Install
 
-From a checkout, with Rust 1.96 or newer:
+From a checkout, with Rust 1.97.1 or newer:
 
 ```bash
 cargo install --path crates/buu-cli # let cargo choose the place (~/.cargo/bin)
@@ -61,16 +61,40 @@ buu --tools ./my-tools              # extra command-line tools
 buu --sandbox                       # shell runs in bubblewrap
 buu -c                              # continue the last session
 buu --resume a418a51d               # resume a session by id
+buu login chatgpt                   # sign in to a ChatGPT subscription
 ```
 
 The model is `--model`, then `BUU_HARNESS_MODEL`, then `model` in the config file. With
-none set, `buu` uses Anthropic when `ANTHROPIC_API_KEY` is set, and otherwise
-the harness default (Bedrock).
+none set, `buu` uses Anthropic when `ANTHROPIC_API_KEY` is set, then the ChatGPT
+subscription when you are signed in, and otherwise the harness default (Bedrock).
 
 The reasoning effort is `--model-effort`, then `BUU_HARNESS_MODEL_EFFORT_LEVEL`, then
 `model_effort` in the config file. The levels are `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` and
 `max`. The default is `auto`, the level the model's vendor uses. buu stops at start-up
 when the provider doesn't support the level.
+
+### ChatGPT subscription
+
+A `chatgpt/` model bills a ChatGPT subscription and takes no API key:
+
+```bash
+buu login chatgpt          # opens the sign-in page in your browser
+buu login chatgpt --device # shows a code to enter on another device
+buu --model chatgpt/gpt-6.2-sol
+buu logout chatgpt
+```
+
+After the sign-in, `buu` with no model set starts with `chatgpt/gpt-6.2-sol`. When
+another model is set, `login` asks if it saves that model as `model` in the config file.
+
+- buu stores the sign-in in `~/.config/buu/auth/chatgpt.json`, which only your user can
+  read, and refreshes the tokens when they expire.
+- Over SSH or with no desktop, `login` uses the device code.
+- The plan of your account decides which models it can use.
+- `model_effort = "max"` is not a level of these models. Use `xhigh`.
+- `web_search` is off for these models.
+- OpenAI documents this backend for its own clients only. It can change with no
+  notice, and the terms of your plan apply to how you use it.
 
 ### Options
 
@@ -148,11 +172,11 @@ config file turns it off.
 `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` or `tokyo-night`.
 `default` uses the 16 colours of the terminal. The others need 24-bit colour.
 
-`/models` lists the models of each provider: `anthropic`, `openai`, `bedrock` and
-`bedrock-mantle`. Move with the arrow keys, type to filter, and press Enter to switch
+`/models` lists the models of each provider: `anthropic`, `openai`, `bedrock`,
+`bedrock-mantle` and `chatgpt`. Move with the arrow keys, type to filter, and press Enter to switch
 the session to the selected model. buu asks Anthropic and OpenAI for their current
 models and shows a built-in list until they answer. A provider without credentials is
-dim, and its header names the variable to set. `/model <provider/name>` switches to a
+dim, and its header names the variable to set or the command to run. `/model <provider/name>` switches to a
 model by its name.
 
 `/config` lists the configuration keys, each with its value and where the value comes
@@ -226,6 +250,7 @@ approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller
 todos = true                                       # false removes todo_write
+syntax = true                                      # false removes outline, find_symbol, get_symbol and the syntax check
 builtin_tools = ["read", "write", "edit", "shell", "web_fetch", "web_search"] # leave a name out to remove that tool
 sandbox = false                                    # run shell commands in bubblewrap
 sandbox_offline = false                            # true cuts the network in the sandbox
@@ -445,6 +470,29 @@ stdout (64 KiB kept). A non-zero exit becomes a tool error that includes stderr.
 buu warns about invalid definitions and reserves the built-in tool names.
 Command-line tools need approval and run outside the shell sandbox.
 Only install programs you trust.
+
+## Syntax tools
+
+buu reads Rust, Python, TypeScript, JavaScript and Bash files with tree-sitter, inside its own
+process and without setup. These tools run without an approval:
+
+- `outline` lists the symbols of a file with their line ranges. The model then reads
+  only the range that it needs.
+- `find_symbol` finds where a name is defined, in one file or in the project.
+- `get_symbol` returns the source of a definition, with line numbers.
+
+A search follows `.gitignore` and skips a path that `protect` covers and a file over 1 MiB.
+After a `write` or an `edit`, buu also adds the syntax errors of the file to the result,
+at most 10. The model can then fix a broken file in the same turn. The parser misreads
+some rare valid syntax. The last line of the block tells the model to ignore it for
+valid code. The check never blocks
+or changes a write. If the file already had errors before the edit, the heading says
+`present before this edit`. A parse that takes more than 100 milliseconds is skipped.
+`syntax = false` in `config.toml` turns the tools and the check off.
+
+A grammar is a Cargo feature (`syntax-rust`, `syntax-python`, `syntax-typescript` and
+`syntax-bash`), and all four are on by default. To build a smaller binary, run
+`cargo build --release --no-default-features` with the features that you want.
 
 ## Language servers
 

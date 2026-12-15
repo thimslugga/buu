@@ -10,6 +10,7 @@ copy the [ADR template](TEMPLATE.md) and follow the
 | ID | Title | Status | Date |
 |----|-------|--------|------|
 | [0001](0001-use-the-strands-harness.md) | build buu on the agent harness | accepted | 2026-12-02 |
+| [0002](0002-chatgpt-subscription-through-rig.md) | sign in to a ChatGPT subscription with rig | proposed | 2026-12-14 |
 
 <!-- END INDEX -->
 <!-- rumdl-enable MD060 -->

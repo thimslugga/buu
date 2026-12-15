@@ -5,6 +5,7 @@ resolver = "3"
 members = [
     "crates/core/buu-config",
     "crates/core/buu-lsp",
+    "crates/core/buu-syntax",
     "crates/buu-agent",
     "crates/buu-tui",
     "crates/extend/buu-acp",
@@ -21,7 +22,7 @@ license = "Apache-2.0"
 exclude = ["/.github/", "/ci/", "/scripts/"]
 publish = false
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.97.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -45,15 +46,19 @@ unwrap_used = "deny"
 
 [workspace.dependencies]
 buu-acp = { path = "crates/extend/buu-acp" }
-buu-agent = { path = "crates/buu-agent" }
+buu-agent = { path = "crates/buu-agent", default-features = false }
 buu-config = { path = "crates/core/buu-config" }
 buu-lsp = { path = "crates/core/buu-lsp" }
+buu-syntax = { path = "crates/core/buu-syntax", default-features = false }
 buu-tui = { path = "crates/buu-tui" }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 futures = "0.3.34"
+ignore = "0.4.35"
 ratatui = "0.30.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+rig-core = { version = "0.47.2", default-features = false }
+rig-reqwest = { version = "0.47.2", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 similar = "3.2.1"
@@ -65,6 +70,11 @@ tokio = { version = "1.54.1", features = ["full", "io-std", "io-util", "macros",
 tokio-util = "0.7.20"
 toml = "1.2.3"
 toml_edit = "0.25.21"
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
+tree-sitter-python = "0.25.0"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"
 unicode-width = "0.2.3"
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }

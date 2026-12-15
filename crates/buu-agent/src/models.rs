@@ -41,6 +41,8 @@ pub struct ProviderModels {
 pub struct Env {
     pub vars: HashMap<String, String>,
     pub home: Option<PathBuf>,
+    /// The directory of the stored `ChatGPT` sign-in.
+    pub auth: Option<PathBuf>,
 }
 
 const AWS_VARS: [&str; 6] = [
@@ -70,6 +72,7 @@ impl Env {
         Self {
             vars,
             home: std::env::var_os("HOME").map(PathBuf::from),
+            auth: crate::chatgpt::auth_dir(),
         }
     }
 
@@ -84,7 +87,7 @@ impl Env {
 
 /// The current models of each provider, in the order the list shows them. The ids are
 /// from `model-info.json` in `strands` 0.1.0.
-const BUILTIN: [(&str, &[&str]); 4] = [
+const BUILTIN: [(&str, &[&str]); 5] = [
     (
         "anthropic",
         &[
@@ -121,6 +124,11 @@ const BUILTIN: [(&str, &[&str]); 4] = [
             "openai.gpt-6.1-terra",
             "openai.gpt-5.6-luna",
         ],
+    ),
+    // The plan of the account decides which of these it can use.
+    (
+        "chatgpt",
+        &["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-luna"],
     ),
 ];
 
@@ -169,6 +177,10 @@ fn missing(provider: &str, env: &Env) -> Option<String> {
     let key = match provider {
         "anthropic" => "ANTHROPIC_API_KEY",
         "openai" => "OPENAI_API_KEY",
+        "chatgpt" => {
+            let signed_in = env.auth.as_deref().is_some_and(crate::chatgpt::signed_in);
+            return (!signed_in).then(|| format!("run `{}`", crate::chatgpt::LOGIN));
+        }
         // A guess: an instance role gives credentials with none of these.
         _ => {
             return (!has_aws(env)).then(|| "set AWS_PROFILE or AWS_ACCESS_KEY_ID".to_owned());
@@ -363,6 +375,7 @@ mod tests {
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
             home: None,
+            auth: None,
         }
     }
 
@@ -399,7 +412,16 @@ mod tests {
     fn builtin_ids_name_their_provider_and_do_not_repeat() {
         let all = builtin(&Env::default());
         let names: Vec<&str> = all.iter().map(|p| p.provider).collect();
-        assert_eq!(names, ["anthropic", "openai", "bedrock", "bedrock-mantle"]);
+        assert_eq!(
+            names,
+            [
+                "anthropic",
+                "openai",
+                "bedrock",
+                "bedrock-mantle",
+                "chatgpt"
+            ]
+        );
         let mut seen = std::collections::HashSet::new();
         for p in &all {
             assert!(
@@ -430,6 +452,21 @@ mod tests {
 
         let all = builtin(&env(&[("AWS_PROFILE", "dev")]));
         assert!(all[2].missing.is_none() && all[3].missing.is_none());
+    }
+
+    #[test]
+    fn a_stored_sign_in_counts_as_the_credentials_of_chatgpt() {
+        let dir = tempfile::tempdir().unwrap();
+        let with_auth = Env {
+            auth: Some(dir.path().to_owned()),
+            ..Env::default()
+        };
+        assert_eq!(
+            builtin(&with_auth)[4].missing.as_deref(),
+            Some("run `buu login chatgpt`")
+        );
+        std::fs::write(dir.path().join("chatgpt.json"), "{}").unwrap();
+        assert!(builtin(&with_auth)[4].missing.is_none());
     }
 
     #[test]

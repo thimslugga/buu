@@ -87,6 +87,7 @@ const KEYS: &[Key] = &[
     key("monty", "tools", Some(Kind::Bool), "true"),
     key("todos", "tools", Some(Kind::Bool), "true"),
     key("approval", "view only", None, "ask"),
+    key("syntax", "view only", None, "true"),
     key(
         "builtin_tools",
         "view only",
@@ -276,6 +277,7 @@ mod tests {
             subagent: _,
             monty: _,
             todos: _,
+            syntax: _,
             theme: _,
             sidebar: _,
             banner: _,
@@ -283,7 +285,7 @@ mod tests {
             description: _,
             lsp: _,
         } = Config::default();
-        assert_eq!(KEYS.len(), 20);
+        assert_eq!(KEYS.len(), 21);
         // Each key is a field: Config rejects an unknown one.
         for k in KEYS {
             let line = format!("{} = {}\n", k.name, sample(k));
@@ -296,7 +298,7 @@ mod tests {
             "skills" | "sandbox_rw" | "protect" | "builtin_tools" => "[]",
             "lsp" => "{}",
             "sandbox" | "sandbox_offline" | "sidebar" | "banner" | "subagent" | "monty"
-            | "todos" => "true",
+            | "todos" | "syntax" => "true",
             _ => "\"x\"",
         }
     }
@@ -320,7 +322,7 @@ mod tests {
         assert_eq!(row("sidebar").source, Source::Default);
         assert_eq!(row("protect").value, ".env, .git");
         assert!(row("protect").kind.is_none());
-        assert_eq!(rows.len(), 20);
+        assert_eq!(rows.len(), 21);
     }
 
     #[test]

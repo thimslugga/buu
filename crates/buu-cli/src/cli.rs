@@ -107,6 +107,22 @@ pub struct Cli {
 pub enum Sub {
     /// ACP mode: serve the Agent Client Protocol over stdin and stdout, for editors.
     Acp,
+    /// Sign in to a provider that uses an account, not an API key.
+    Login {
+        provider: AccountProvider,
+        /// Sign in with a code that you enter on another device, not in a browser here.
+        #[arg(long)]
+        device: bool,
+    },
+    /// Remove the stored sign-in of a provider.
+    Logout { provider: AccountProvider },
+}
+
+/// A provider that buu signs in to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum AccountProvider {
+    /// The `ChatGPT` subscription, for `chatgpt/` models.
+    Chatgpt,
 }
 
 /// Which front end to run.
@@ -120,11 +136,11 @@ pub enum Mode {
 }
 
 impl Cli {
-    /// Parses the arguments. `acp` cannot be used with another mode or a saved session.
+    /// Parses the arguments. A subcommand cannot be used with another mode or a saved session.
     ///
     /// # Errors
     ///
-    /// A usage error of `clap`, for arguments that it rejects or that `acp` cannot have.
+    /// A usage error of `clap`, for arguments that it rejects or that a subcommand cannot have.
     pub fn try_parse_checked<I, T>(args: I) -> Result<Self, clap::Error>
     where
         I: IntoIterator<Item = T>,
@@ -136,7 +152,7 @@ impl Cli {
         if cli.command.is_some() && other_mode {
             return Err(Self::command().error(
                 ErrorKind::ArgumentConflict,
-                "`acp` cannot be used with --print, --json, --rpc, --continue or --resume",
+                "a subcommand cannot be used with --print, --json, --rpc, --continue or --resume",
             ));
         }
         Ok(cli)
@@ -169,6 +185,34 @@ mod tests {
 
     fn parse(args: &[&str]) -> Cli {
         Cli::try_parse_checked(std::iter::once("buu").chain(args.iter().copied())).unwrap()
+    }
+
+    #[test]
+    fn login_and_logout_take_a_provider() {
+        let chatgpt = AccountProvider::Chatgpt;
+        assert_eq!(
+            parse(&["login", "chatgpt"]).command,
+            Some(Sub::Login {
+                provider: chatgpt,
+                device: false
+            })
+        );
+        assert_eq!(
+            parse(&["login", "chatgpt", "--device"]).command,
+            Some(Sub::Login {
+                provider: chatgpt,
+                device: true
+            })
+        );
+        assert_eq!(
+            parse(&["logout", "chatgpt"]).command,
+            Some(Sub::Logout { provider: chatgpt })
+        );
+        let args = |rest: &[&str]| {
+            Cli::try_parse_checked(std::iter::once("buu").chain(rest.iter().copied())).is_err()
+        };
+        assert!(args(&["login"]) && args(&["login", "other"]));
+        assert!(args(&["login", "chatgpt", "--print"]));
     }
 
     #[test]

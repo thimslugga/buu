@@ -13,6 +13,7 @@ files:
   - crates/extend/buu-acp/src/**/*.rs
   - crates/core/buu-config/src/**/*.rs
   - crates/core/buu-lsp/src/**/*.rs
+  - crates/core/buu-syntax/src/**/*.rs
 rule:
   kind: identifier
   regex: ^strands(_harness)?$

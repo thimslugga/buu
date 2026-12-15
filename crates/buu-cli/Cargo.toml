@@ -25,6 +25,13 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+default = ["syntax-rust", "syntax-python", "syntax-typescript", "syntax-bash"]
+syntax-rust = ["buu-agent/syntax-rust"]
+syntax-python = ["buu-agent/syntax-python"]
+syntax-typescript = ["buu-agent/syntax-typescript"]
+syntax-bash = ["buu-agent/syntax-bash"]
+
 [dependencies]
 buu-acp = { workspace = true }
 buu-agent = { workspace = true }

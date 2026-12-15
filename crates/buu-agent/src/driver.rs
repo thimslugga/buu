@@ -189,6 +189,9 @@ const NO_APPROVAL_TOOLS: &[&str] = &[
     MONTY_TOOL,
     TODO_TOOL,
     crate::lsp::TOOL,
+    crate::syntax::OUTLINE,
+    crate::syntax::FIND,
+    crate::syntax::GET,
     // The guard of this tool asks for the host, so the general approval does not.
     crate::web::TOOL,
     // Served by AgentCore on Bedrock. A native search is not a tool call.
@@ -1270,6 +1273,30 @@ fn session_and_skills(opts: &DriverOptions, session_id: &str) -> (SessionOption,
     (session, skills)
 }
 
+/// The model and the effort for the harness. A `chatgpt/` model is built here with its
+/// effort, because the harness does not know that provider.
+async fn model_and_effort(
+    opts: &DriverOptions,
+    session_id: &str,
+) -> strands::Result<(Option<ModelSource>, Option<Effort>)> {
+    let effort = opts
+        .effort
+        .as_deref()
+        .map(str::parse::<Effort>)
+        .transpose()?;
+    let name = opts
+        .model
+        .as_deref()
+        .and_then(crate::chatgpt::name)
+        .filter(|_| opts.model_instance.is_none());
+    let Some(name) = name else {
+        return Ok((model_source(opts), effort));
+    };
+    let level = crate::chatgpt::reasoning(effort)?;
+    let model = crate::chatgpt::model(name, level, session_id).await?;
+    Ok((Some(ModelSource::Model(model)), None))
+}
+
 async fn build_agent(
     opts: &DriverOptions,
     session_id: &str,
@@ -1305,12 +1332,7 @@ async fn build_agent(
         prompt.push_str(extra);
     }
 
-    let model = model_source(opts);
-    let effort = opts
-        .effort
-        .as_deref()
-        .map(str::parse::<Effort>)
-        .transpose()?;
+    let (model, effort) = model_and_effort(opts, session_id).await?;
     let (session, skills) = session_and_skills(opts, session_id);
     if opts.monty {
         tools.push(BuiltinToolName::ProgrammaticToolCaller);
@@ -1683,6 +1705,27 @@ mod tests {
             "{none}"
         );
         assert!(none.contains("- Be concise."), "{none}");
+    }
+
+    #[tokio::test]
+    async fn a_chatgpt_model_is_built_by_buu_and_rejects_the_max_effort() {
+        let opts = DriverOptions {
+            model: Some("chatgpt/gpt-6.2-sol".into()),
+            effort: Some("max".into()),
+            ..Default::default()
+        };
+        // The effort check runs before the stored sign-in is read.
+        let error = model_and_effort(&opts, "s1").await.err().unwrap();
+        assert!(error.to_string().contains("xhigh"), "{error}");
+        // A model of another provider goes to the harness as a string, with its effort.
+        let opts = DriverOptions {
+            model: Some("openai/gpt-6.2-sol".into()),
+            effort: Some("max".into()),
+            ..Default::default()
+        };
+        let (model, effort) = model_and_effort(&opts, "s1").await.unwrap();
+        assert!(matches!(model, Some(ModelSource::Id(_))));
+        assert_eq!(effort, Some(Effort::Max));
     }
 
     #[test]

@@ -1499,6 +1499,7 @@ mod tests {
                 .map(|k| ((*k).to_owned(), "x".to_owned()))
                 .collect(),
             home: None,
+            auth: None,
         };
         let mut app = App::new(model.into(), "s".into());
         app.catalog = models::builtin(&env);

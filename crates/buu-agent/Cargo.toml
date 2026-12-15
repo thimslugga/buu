@@ -12,11 +12,22 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["syntax-rust", "syntax-python", "syntax-typescript", "syntax-bash"]
+syntax-rust = ["buu-syntax/rust"]
+syntax-python = ["buu-syntax/python"]
+syntax-typescript = ["buu-syntax/typescript"]
+syntax-bash = ["buu-syntax/bash"]
+
 [dependencies]
 buu-config = { workspace = true }
 buu-lsp = { workspace = true }
+buu-syntax = { workspace = true }
 futures = { workspace = true }
+ignore = { workspace = true }
 reqwest = { workspace = true }
+rig-core = { workspace = true }
+rig-reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 similar = { workspace = true }

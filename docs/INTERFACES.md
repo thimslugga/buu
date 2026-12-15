@@ -21,16 +21,26 @@ Source of truth for each table:
 ```text
 buu [OPTIONS] [PROMPT]...
 buu acp [OPTIONS]
+buu login chatgpt [--device]
+buu logout chatgpt
 ```
 
 ### Subcommands
 
-| Subcommand | What it does                                                         |
-| ---------- | -------------------------------------------------------------------- |
-| `acp`      | Serves the Agent Client Protocol on stdin and stdout, for editors    |
+| Subcommand         | What it does                                                           |
+| ------------------ | ---------------------------------------------------------------------- |
+| `acp`              | Serves the Agent Client Protocol on stdin and stdout, for editors      |
+| `login PROVIDER`   | Signs in to an account and stores the sign-in. `--device` uses a code  |
+| `logout PROVIDER`  | Revokes the tokens at the provider and removes the stored sign-in      |
 
-`acp` takes no prompt. buu rejects it together with `--print`, `--json`, `--rpc`,
-`--continue` or `--resume`. A prompt whose first word is `acp` needs quotes.
+A subcommand takes no prompt. buu rejects it together with `--print`, `--json`, `--rpc`,
+`--continue` or `--resume`. A prompt whose first word is the name of a subcommand needs
+quotes.
+
+`PROVIDER` is `chatgpt`. `login` prints the page to open or the code to enter, and exits
+with `0` after the sign-in and with `3` when it fails. In a terminal, when another model
+is set, `login` asks one question and on a yes saves `model` in the configuration file. A model string `chatgpt/NAME`
+then uses the subscription.
 
 ### Mode options
 
@@ -83,11 +93,13 @@ The `acp` column shows the options that the `acp` subcommand also takes.
 | `XDG_CONFIG_HOME`                | none             | Parent of the `buu` configuration directory. The default is `~/.config` |
 | `MONTY_BIN`                      | none             | Path of the Monty worker program                                        |
 
-buu reads provider credentials from the environment and never from a file of its own:
-`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and the AWS variables such as `AWS_PROFILE` and
-`AWS_ACCESS_KEY_ID`. `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` replace the endpoint of
+buu reads the API keys of the providers from the environment and never from a file of
+its own: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and the AWS variables such as
+`AWS_PROFILE` and `AWS_ACCESS_KEY_ID`. The sign-in of `buu login` is the exception. It
+is in `CONFIG/auth/`. `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL` replace the endpoint of
 a provider. With no model set and `ANTHROPIC_API_KEY` present, the model is
-`anthropic/claude-opus-5-5`.
+`anthropic/claude-opus-5-5`. With no model set, no such key and a stored sign-in, the
+model is `chatgpt/gpt-6.2-sol`.
 
 `scripts/install.sh` has its own variables. `docs/DEVELOPMENT.md` lists them.
 
@@ -118,19 +130,20 @@ Scripts can depend on these codes.
 
 `CONFIG` is `$XDG_CONFIG_HOME/buu`, or `~/.config/buu`.
 
-| Path                      | What it holds                                              |
-| ------------------------- | ---------------------------------------------------------- |
-| `CONFIG/config.toml`      | The configuration file                                     |
-| `CONFIG/agents/NAME.toml` | The agent profile `NAME`                                   |
-| `CONFIG/prompts/NAME.md`  | The prompt template of the slash command `/NAME`           |
-| `.agent/commands/NAME.md` | A project prompt template. It replaces the one of `CONFIG` |
-| `CONFIG/skills/`          | Skills for each project                                    |
-| `CONFIG/tools/`           | Command-line tool definitions, as `*.toml` files           |
-| `CONFIG/AGENTS.md`        | Instructions for each project                              |
-| `AGENTS.md`               | Project instructions, from the repository root down        |
-| `AGENTS.local.md`         | The user's own project instructions                        |
-| `.agent/sessions/ID/`     | One saved session, in the working directory                |
-| `.agent/skills/`          | Project skills                                             |
+| Path                       | What it holds                                              |
+| -------------------------- | ---------------------------------------------------------- |
+| `CONFIG/config.toml`       | The configuration file                                     |
+| `CONFIG/agents/NAME.toml`  | The agent profile `NAME`                                   |
+| `CONFIG/prompts/NAME.md`   | The prompt template of the slash command `/NAME`           |
+| `.agent/commands/NAME.md`  | A project prompt template. It replaces the one of `CONFIG` |
+| `CONFIG/skills/`           | Skills for each project                                    |
+| `CONFIG/tools/`            | Command-line tool definitions, as `*.toml` files           |
+| `CONFIG/AGENTS.md`         | Instructions for each project                              |
+| `CONFIG/auth/chatgpt.json` | The tokens of `buu login chatgpt`. Only the owner reads it |
+| `AGENTS.md`                | Project instructions, from the repository root down        |
+| `AGENTS.local.md`          | The user's own project instructions                        |
+| `.agent/sessions/ID/`      | One saved session, in the working directory                |
+| `.agent/skills/`           | Project skills                                             |
 
 ## Configuration keys
 
@@ -147,6 +160,7 @@ keys.
 | `subagent`        | boolean         | `true`                                                                                                 |
 | `monty`           | boolean         | `true`                                                                                                 |
 | `todos`           | boolean         | `true`                                                                                                 |
+| `syntax`          | boolean         | `true`. `false` removes the three syntax tools and the check after `write` and `edit`                  |
 | `mcp_servers`     | path            | none                                                                                                   |
 | `skills`          | list of paths   | empty                                                                                                  |
 | `policy`          | path            | none                                                                                                   |
@@ -174,10 +188,28 @@ keys.
 | `programmatic_tool_caller` | No                     | `monty = false`                                                                   |
 | `todo_write`               | No                     | `todos = false`                                                                   |
 | `lsp_diagnostics`          | No                     | no `[lsp.NAME]` table                                                             |
+| `outline`                  | No                     | `syntax = false`                                                                  |
+| `find_symbol`              | No                     | `syntax = false`                                                                  |
+| `get_symbol`               | No                     | `syntax = false`                                                                  |
 
 Tools also come from the MCP servers of `mcp_servers` and from the command-line tool
 definitions. Each of those tools needs approval. A call that a helper agent or a Monty
 program makes goes through the approval itself.
+
+## Syntax tools
+
+`outline` takes `path` and an optional `kind` and returns the symbols of one file, one line
+for each, as `START-END  KIND NAME`, indented by depth. `find_symbol` takes `name` and an
+optional `path` (a file or a directory) and returns `PATH:LINE KIND NAME`, at most 50.
+`get_symbol` takes the same arguments and returns the source of each definition, at most
+five, under a header `PATH:START-END KIND NAME`, with the line numbers of `read`. The
+languages are Rust, Python, TypeScript, JavaScript and Bash. The tools skip a path that
+`protect` covers and a file over 1 MiB, and a search follows `.gitignore`.
+
+After a successful `write` or `edit` of a file with one of these languages, the result
+can end with a block that starts `Syntax errors (tree-sitter):`, with at most 10 lines
+`PATH:LINE:COLUMN MESSAGE` and a last line that says the parser can misread rare syntax. When the file already had errors before the call, the heading
+ends with `, present before this edit:`. The check never blocks a write.
 
 ## Events
 

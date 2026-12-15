@@ -1,6 +1,6 @@
 # clippy: https://doc.rust-lang.org/clippy/lint_configuration.html
 # Keep in step with `rust-version` in Cargo.toml.
-msrv = "1.96"
+msrv = "1.97.1"
 
 # Tests may unwrap, panic and print: a failed test should stop loudly.
 allow-expect-in-tests = true

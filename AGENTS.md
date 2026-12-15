@@ -91,7 +91,7 @@ A Python script that needs a package gets it through `uv`: add it to the `dev` g
 
 ## Rust
 
-- Edition 2024, `rust-version` 1.96. `unsafe` is forbidden. Clippy runs the `pedantic`
+- Edition 2024, `rust-version` 1.97.1. `unsafe` is forbidden. Clippy runs the `pedantic`
   group, and CI runs it with warnings as errors.
 - Clippy denies `unwrap`, `expect`, `panic!`, `dbg!`, `todo!`, `unimplemented!`,
   `println!` and `eprintln!` outside tests. Return errors with `?`. The CLI prints
@@ -104,7 +104,7 @@ A Python script that needs a package gets it through `uv`: add it to the `dev` g
   Strands types. Strands types live in `buu-agent`. Do not add `strands` or
   `strands-harness` to the dependencies of another crate. The tests of `buu-cli` and
   `buu-acp` use `strands` as a dev-dependency for the scripted model.
-- Dependencies between the crates go one way: `buu-config`, then `buu-lsp`, then `buu-agent`, then
+- Dependencies between the crates go one way: `buu-config`, then `buu-lsp` and `buu-syntax`, then `buu-agent`, then
   `buu-tui` and `buu-acp`, then `buu-cli`. A front end does not depend on another front end.
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
   `protect` check and the command wrapping in one hook for that reason.

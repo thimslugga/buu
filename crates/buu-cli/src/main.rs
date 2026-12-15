@@ -1,7 +1,7 @@
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 
-use buu::cli::{Cli, Mode};
+use buu::cli::{AccountProvider, Cli, Mode, Sub};
 use buu::modes;
 use buu_agent::driver::new_session_id;
 use buu_agent::{AgentDriver, Approval, DriverOptions, exit, service};
@@ -27,7 +27,85 @@ fn main() {
     std::process::exit(code);
 }
 
+/// Runs `login` or `logout`. `None` for any other command.
+async fn account_command(cli: &Cli) -> Option<i32> {
+    let result = match cli.command? {
+        Sub::Acp => return None,
+        Sub::Login {
+            provider: AccountProvider::Chatgpt,
+            device,
+        } => buu_agent::chatgpt::sign_in(device, print_line)
+            .await
+            .map(|()| "Signed in to ChatGPT.".to_owned()),
+        Sub::Logout {
+            provider: AccountProvider::Chatgpt,
+        } => buu_agent::chatgpt::sign_out().await,
+    };
+    Some(match result {
+        Ok(text) => {
+            print_line(text);
+            if matches!(cli.command, Some(Sub::Login { .. })) {
+                after_login(cli);
+            }
+            exit::OK
+        }
+        Err(e) => {
+            report(e);
+            exit::SETUP
+        }
+    })
+}
+
+/// Tells the user how buu starts after a sign-in. When another model is set, it offers
+/// to save the model of the subscription as the default.
+fn after_login(cli: &Cli) {
+    let default = buu_agent::chatgpt::DEFAULT_MODEL;
+    let path = cli.config.clone().or_else(config::config_path);
+    let in_file = path
+        .as_deref()
+        .and_then(|p| Config::load_with_agent(Some(p), None, None).ok())
+        .and_then(|cfg| cfg.model);
+    let current = cli
+        .model
+        .clone()
+        .or(in_file)
+        .or_else(|| model_default().map(|(model, _)| model.to_owned()));
+    if let Some(model) = current.filter(|m| buu_agent::chatgpt::name(m).is_some()) {
+        print_line(format_args!("buu now starts with {model}."));
+        return;
+    }
+    let hint = format!("Start buu with `buu --model {default}`.");
+    let (Some(path), true) = (path, std::io::stdin().is_terminal()) else {
+        print_line(hint);
+        return;
+    };
+    print_line(format_args!("Make {default} the default model? [Y/n]"));
+    let mut answer = String::new();
+    if std::io::stdin().read_line(&mut answer).is_err() || !is_yes(&answer) {
+        print_line(hint);
+        return;
+    }
+    match buu_config::settings::save(&path, "model", default) {
+        Ok(()) => print_line(format_args!(
+            "Saved model = \"{default}\" in {}. Start it with `buu`.",
+            path.display()
+        )),
+        Err(e) => report(e),
+    }
+}
+
+/// An empty answer or a yes.
+fn is_yes(answer: &str) -> bool {
+    matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "" | "y" | "yes"
+    )
+}
+
 async fn run(cli: Cli) -> i32 {
+    if let Some(code) = account_command(&cli).await {
+        return code;
+    }
     let cfg = match load_config(&cli, cli.agent.as_deref()) {
         Ok(c) => c,
         Err(code) => return code,
@@ -68,7 +146,7 @@ async fn run(cli: Cli) -> i32 {
     let driver = match AgentDriver::new(opts).await {
         Ok(d) => d,
         Err(e) => {
-            report(e);
+            report_start(e, model.as_deref());
             return exit::SETUP;
         }
     };
@@ -172,7 +250,7 @@ fn driver_options(
         .model
         .clone()
         .or(cfg.model.clone())
-        .or_else(driver_model_default);
+        .or_else(|| model_default().map(|(model, _)| model.to_owned()));
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut skill_dirs = cfg.skills.clone();
     skill_dirs.extend(cli.skills.clone());
@@ -305,9 +383,9 @@ fn settings_rows(
     if let Some(model) = &cli.model {
         flags.push(("model", model.clone(), model_label.to_owned()));
     } else if cfg.model.is_none()
-        && let Some(model) = driver_model_default()
+        && let Some((model, from)) = model_default()
     {
-        flags.push(("model", model, "ANTHROPIC_API_KEY".to_owned()));
+        flags.push(("model", model.to_owned(), from.to_owned()));
     }
     if let Some(effort) = &cli.model_effort {
         let label = if std::env::args().any(|a| a.starts_with("--model-effort")) {
@@ -324,9 +402,38 @@ fn settings_rows(
     )
 }
 
-/// The model that start-up picks when none is set: Anthropic, when its key is present.
-fn driver_model_default() -> Option<String> {
-    std::env::var_os("ANTHROPIC_API_KEY").map(|_| DEFAULT_ANTHROPIC_MODEL.to_owned())
+/// Reports a failed start. With another model set, it names the model of a stored
+/// sign-in.
+fn report_start(error: impl std::fmt::Display, model: Option<&str>) {
+    report(error);
+    let other = model.is_none_or(|m| buu_agent::chatgpt::name(m).is_none());
+    let signed_in =
+        buu_agent::chatgpt::auth_dir().is_some_and(|d| buu_agent::chatgpt::signed_in(&d));
+    if other && signed_in {
+        report(format_args!(
+            "you are signed in to ChatGPT: try `buu --model {}`",
+            buu_agent::chatgpt::DEFAULT_MODEL
+        ));
+    }
+}
+
+/// The model that start-up picks when none is set, and what it comes from.
+fn model_default() -> Option<(&'static str, &'static str)> {
+    let signed_in =
+        buu_agent::chatgpt::auth_dir().is_some_and(|d| buu_agent::chatgpt::signed_in(&d));
+    pick_default(std::env::var_os("ANTHROPIC_API_KEY").is_some(), signed_in)
+}
+
+/// Anthropic when its key is present, then the `ChatGPT` subscription when the user is
+/// signed in. `None` leaves the default of the harness, which is Bedrock.
+fn pick_default(anthropic_key: bool, signed_in: bool) -> Option<(&'static str, &'static str)> {
+    if anthropic_key {
+        Some((DEFAULT_ANTHROPIC_MODEL, "ANTHROPIC_API_KEY"))
+    } else if signed_in {
+        Some((buu_agent::chatgpt::DEFAULT_MODEL, buu_agent::chatgpt::LOGIN))
+    } else {
+        None
+    }
 }
 
 /// Loads the config file. On failure it reports the error and gives the exit code.
@@ -463,6 +570,9 @@ fn extensions(
     if !sandbox_on {
         extensions.extend(lsp_extension(cfg, None));
     }
+    if cfg.syntax.unwrap_or(true) {
+        extensions.push(syntax_extension(cfg));
+    }
     Ok(extensions)
 }
 
@@ -482,19 +592,31 @@ fn tools_for(cfg: &Config) -> Option<Vec<String>> {
     Some(tools)
 }
 
-/// The language server extension, when the config lists a server.
-fn lsp_extension(
-    cfg: &Config,
-    wrap: Option<buu_agent::lsp::Wrap>,
-) -> Option<std::sync::Arc<dyn buu_agent::Extension>> {
+/// The working directory and the protected paths, for an extension that reads files.
+fn root_and_protect(cfg: &Config) -> (PathBuf, buu_agent::protect::Protect) {
     let root = std::env::current_dir().unwrap_or_default();
     let protect = buu_agent::protect::Protect::new(
         cfg.protect.clone(),
         root.clone(),
         std::env::var_os("HOME").map(PathBuf::from),
     );
+    (root, protect)
+}
+
+/// The language server extension, when the config lists a server.
+fn lsp_extension(
+    cfg: &Config,
+    wrap: Option<buu_agent::lsp::Wrap>,
+) -> Option<std::sync::Arc<dyn buu_agent::Extension>> {
+    let (root, protect) = root_and_protect(cfg);
     buu_agent::lsp::LspExtension::new(cfg.lsp.clone(), root, protect, wrap)
         .map(|e| std::sync::Arc::new(e) as std::sync::Arc<dyn buu_agent::Extension>)
+}
+
+/// The tree-sitter tools and the syntax check.
+fn syntax_extension(cfg: &Config) -> std::sync::Arc<dyn buu_agent::Extension> {
+    let (root, protect) = root_and_protect(cfg);
+    std::sync::Arc::new(buu_agent::syntax::SyntaxExtension::new(root, protect))
 }
 
 /// Names of the MCP servers and of the skills, for the sidebar of the interactive UI.
@@ -601,6 +723,21 @@ fn report(message: impl std::fmt::Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_model_follows_the_credentials() {
+        assert_eq!(pick_default(false, false), None);
+        let (model, from) = pick_default(true, true).unwrap();
+        assert!(model.starts_with("anthropic/") && from == "ANTHROPIC_API_KEY");
+        let (model, from) = pick_default(false, true).unwrap();
+        assert!(model.starts_with("chatgpt/") && from == "buu login chatgpt");
+    }
+
+    #[test]
+    fn an_empty_answer_is_a_yes() {
+        assert!(is_yes("\n") && is_yes(" Y\n") && is_yes("yes"));
+        assert!(!is_yes("n\n") && !is_yes("no") && !is_yes("maybe"));
+    }
 
     #[test]
     fn offline_sandbox_removes_both_web_tools() {

@@ -67,7 +67,7 @@ that users, scripts and editors depend on, and
  driver, and starts one front end.
 ```
 
-The crates depend on each other in one direction: `buu-config`, then `buu-lsp`, then `buu-agent`,
+The crates depend on each other in one direction: `buu-config`, then `buu-lsp` and `buu-syntax`, then `buu-agent`,
 then `buu-tui` and `buu-acp`, then `buu-cli`.
 
 ---
@@ -119,6 +119,15 @@ Credentials come from the environment and are not part of the configuration.
 - **Depends on:** `buu-config` for the `LspServer` type, and `tokio`. It has no
   Strands type.
 
+### `buu-syntax`
+
+- **Responsibility:** read source files with tree-sitter.
+- **Exposes:** `Language` (from the file extension), `outline` (the symbols of a text
+  with their line ranges) and `syntax_errors`. Each grammar is a Cargo feature, a parse ends
+  after 100 milliseconds, and a text with a NUL byte is not parsed.
+- **Depends on:** `tree-sitter` and the grammar crates. It has no async code and no
+  Strands type.
+
 ### `buu-agent`
 
 - **Responsibility:** own the agent. This is the only crate with `strands` and
@@ -138,9 +147,13 @@ Credentials come from the environment and are not part of the configuration.
     `sandbox` and `cli_tools` are the extensions of this crate.
   - `models`: the list of models for `/models`, from a built-in table and a lookup
     at the providers.
+  - `syntax`: an extension with the `outline`, `find_symbol` and `get_symbol` tools and
+    a hook that adds the syntax errors of a file to the result of `write` and `edit`.
+  - `chatgpt`: the `chatgpt/` models of a ChatGPT subscription. `rig` signs in, stores
+    the tokens and refreshes them. The Responses model of `strands` sends the requests.
   - `exit`: the exit codes.
-- **Depends on:** `buu-config`, the Strands crates, and the network for the model
-  providers and the model list.
+- **Depends on:** `buu-config`, the Strands crates, `rig-core` and `rig-reqwest` for the
+  sign-in, and the network for the model providers and the model list.
 
 ### `buu-tui`
 

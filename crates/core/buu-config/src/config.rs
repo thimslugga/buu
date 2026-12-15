@@ -65,6 +65,9 @@ pub struct Config {
     pub todos: Option<bool>,
     /// Colour theme of the interactive UI. `/theme` lists the names.
     pub theme: Option<String>,
+    /// Offer `outline`, `find_symbol` and `get_symbol`, and add the syntax errors of a file
+    /// to the result of `write` and `edit`. On by default.
+    pub syntax: Option<bool>,
     /// Show the sidebar in the interactive UI. On by default.
     pub sidebar: Option<bool>,
     /// Start a new session of the interactive UI with a banner. On by default.
@@ -333,6 +336,9 @@ mod tests {
             (Some(false), Some(false), Some(false))
         );
         assert_eq!(Config::default().todos, None);
+        assert_eq!(Config::default().syntax, None);
+        let c = Config::parse("syntax = false\n").unwrap();
+        assert_eq!(c.syntax, Some(false));
     }
 
     #[test]
