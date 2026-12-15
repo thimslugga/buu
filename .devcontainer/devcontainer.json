@@ -1,0 +1,23 @@
+{
+  // A development container for buu. The Containerfile in the repository root builds the
+  // runtime image of buu, which has no compiler and no linters.
+  "name": "buu",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    // rustup. rust-toolchain.toml then picks the channel and the components.
+    "ghcr.io/devcontainers/features/rust:1": {
+      "profile": "minimal"
+    }
+  },
+  // A C compiler builds the tree-sitter grammars. bubblewrap runs `buu --sandbox` and the
+  // tests of tests/sandbox.rs, which skip themselves where user namespaces are missing.
+  "onCreateCommand": "sudo apt-get update && sudo apt-get install --yes --no-install-recommends build-essential bubblewrap",
+  // mise installs the tools of mise.toml: just, cargo-deny and the linters.
+  "postCreateCommand": "curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location https://mise.run | sh && echo 'eval \"$(~/.local/bin/mise activate bash)\"' >> ~/.bashrc && ~/.local/bin/mise trust && ~/.local/bin/mise install && ~/.local/bin/mise exec -- just hooks-install",
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "editorconfig.editorconfig"]
+    }
+  }
+}

@@ -6,8 +6,12 @@
 # Container image for buu.
 #
 #   podman build -t buu .
-#   podman run --rm -it --userns=keep-id:uid=1000,gid=1000 \
-#     -v "$PWD:/work:Z" -e ANTHROPIC_API_KEY buu
+#   podman run --rm -it \
+#     -e ANTHROPIC_API_KEY="sk-ant-..." \
+#     --userns=keep-id:uid=1000,gid=1000 \
+#     -v "$(pwd):/workspace:Z" \
+#     -v "$HOME/.config/buu:/home/buu/.config/buu:Z" \
+#     buu
 #
 # The image holds the buu binary, bash and git (the `shell` tool needs a shell), and
 # the CA certificates that TLS needs. It runs as the unprivileged user `buu` in /work.
@@ -32,7 +36,10 @@ ENV RUSTUP_HOME=/opt/rustup \
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN dnf install --assumeyes --setopt=install_weak_deps=False gcc \
+RUN \
+    dnf update --assumeyes && \
+    dnf install --assumeyes --setopt=install_weak_deps=False \
+        gcc \
         gcc-c++ \
         make \
         cmake \
@@ -41,6 +48,7 @@ RUN dnf install --assumeyes --setopt=install_weak_deps=False gcc \
     | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}"
 
 WORKDIR /src
+
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 
@@ -56,18 +64,28 @@ RUN --mount=type=cache,target=/opt/cargo/registry \
 # certificates ship in the base image. git-core is enough for the `shell` tool.
 FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda
 
-RUN dnf install --assumeyes --setopt=install_weak_deps=False bash ca-certificates git-core shadow-utils \
+RUN \
+    dnf update --assumeyes && \
+    dnf install --assumeyes --setopt=install_weak_deps=False \
+        bash \
+        ca-certificates \
+        shadow-utils \
+        git-core \
+        python3 \
+        jq \
     && dnf clean all \
     && useradd --create-home --uid 1000 --shell /bin/bash buu
 
 COPY --from=build /out/buu /usr/local/bin/buu
 
 LABEL org.opencontainers.image.title="buu" \
-      org.opencontainers.image.description="A small terminal coding agent on the Strands Rust harness" \
+      org.opencontainers.image.description="A small terminal coding agent built on the rust-based Strands harness" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 # Numeric, so that tools that check for a non-root user (Kubernetes, for one) can
 # verify it. It is the `buu` user created above.
 USER 1000:1000
-WORKDIR /work
+
+WORKDIR /workspace
+
 ENTRYPOINT ["buu"]
