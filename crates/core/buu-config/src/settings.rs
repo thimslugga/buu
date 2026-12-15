@@ -82,6 +82,7 @@ const KEYS: &[Key] = &[
     key("model_effort", "model", Some(Kind::OneOf(EFFORTS)), "auto"),
     key("theme", "interface", Some(Kind::Text), "default"),
     key("sidebar", "interface", Some(Kind::Bool), "true"),
+    key("banner", "interface", Some(Kind::Bool), "true"),
     key("subagent", "tools", Some(Kind::Bool), "true"),
     key("monty", "tools", Some(Kind::Bool), "true"),
     key("todos", "tools", Some(Kind::Bool), "true"),
@@ -277,11 +278,12 @@ mod tests {
             todos: _,
             theme: _,
             sidebar: _,
+            banner: _,
             builtin_tools: _,
             description: _,
             lsp: _,
         } = Config::default();
-        assert_eq!(KEYS.len(), 19);
+        assert_eq!(KEYS.len(), 20);
         // Each key is a field: Config rejects an unknown one.
         for k in KEYS {
             let line = format!("{} = {}\n", k.name, sample(k));
@@ -293,7 +295,8 @@ mod tests {
         match k.name {
             "skills" | "sandbox_rw" | "protect" | "builtin_tools" => "[]",
             "lsp" => "{}",
-            "sandbox" | "sandbox_offline" | "sidebar" | "subagent" | "monty" | "todos" => "true",
+            "sandbox" | "sandbox_offline" | "sidebar" | "banner" | "subagent" | "monty"
+            | "todos" => "true",
             _ => "\"x\"",
         }
     }
@@ -317,7 +320,7 @@ mod tests {
         assert_eq!(row("sidebar").source, Source::Default);
         assert_eq!(row("protect").value, ".env, .git");
         assert!(row("protect").kind.is_none());
-        assert_eq!(rows.len(), 19);
+        assert_eq!(rows.len(), 20);
     }
 
     #[test]

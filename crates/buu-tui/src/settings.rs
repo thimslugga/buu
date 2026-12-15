@@ -226,6 +226,11 @@ impl App {
                 self.save_setting(key, &value, false);
                 None
             }
+            // The banner shows at the start, so the change applies at the next start.
+            "banner" => {
+                self.save_setting(key, &value, true);
+                None
+            }
             "sidebar" => {
                 self.show_sidebar = value == "true";
                 self.save_setting(key, &value, false);

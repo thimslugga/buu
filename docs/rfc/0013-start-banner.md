@@ -3,7 +3,7 @@ id: "0013"
 title: "show a banner at the start of the interactive UI"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-13"
+updated: "2026-12-14"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -17,11 +17,13 @@ tags: ["tui"]
 ## Summary
 
 A new session in the interactive UI starts with a banner. It has a picture of the
-project mascot in ASCII characters, with the version, the model, the working directory
+project mascot in color, with the version, the model, the working directory
 and one hint next to it. A `banner` key turns it off.
 
 The change is one small module in `buu-tui`, one text file with the picture, and one
-key in `Config`.
+key in `Config`. The first draft of the picture was one-color ASCII. The maintainer
+rejected it, because 16 rows of ASCII do not look like the mascot, and chose a picture in
+color blocks.
 
 ## Context and problem statement
 
@@ -61,8 +63,8 @@ The full banner has the picture on the left and the text on the right:
 |                                  |   buu 0.1.0
 |                                  |
 |        picture of the mascot     |   model    anthropic/claude-opus-5-5
-|        at most 34 columns        |   project  ~/workspace/buu (main)
-|        and 16 rows               |   agent    planner
+|        32 columns by 16 rows     |   project  ~/workspace/buu (main)
+|        in 24-bit color           |   agent    planner
 |                                  |
 |                                  |   /help lists the commands. Ctrl-D quits.
 +----------------------------------+
@@ -86,14 +88,14 @@ The frame in this example marks the area of the picture. The banner has no frame
    | Area                            | Form                                         |
    | ------------------------------- | -------------------------------------------- |
    | At least 72 columns and 18 rows | The picture, with the text on its right      |
-   | At least 40 columns and 12 rows | The word `buu` in ASCII letters and the text |
+   | At least 40 columns and 12 rows | The word `buu` in letters and the text       |
    | Smaller                         | One line: `buu 0.1.0`                        |
 
 6. The picture uses the accent color of the theme. The text uses the dim color.
 
 7. `banner = false` in the configuration file turns the banner off.
 
-The word in ASCII letters, for the middle form:
+The word in letters, for the middle form:
 
 ```text
  _
@@ -106,14 +108,16 @@ The word in ASCII letters, for the middle form:
 Rules for the picture:
 
 - It shows the mascot of `docs/images/buu.png` from the front, as the image does.
-- It has at most 34 columns and 16 rows.
-- It has only printable ASCII characters. Each terminal font has them, and the width
-  of a line is its length.
-- A reader can still tell the outline of the figure with one color.
+- It has 32 columns and 16 rows.
+- It is made of block characters with 24-bit color. Each cell is one column wide, and the
+  width of a row is its number of cells.
+- A cell with no color shows the terminal background. The picture then fits a dark and a light terminal.
+- It needs 24-bit color. Without `COLORTERM=truecolor` or `24bit`, the banner has the
+  letters form.
 
 ### Design
 
-- The picture is a text file, `crates/buu-tui/src/banner.txt`. `banner.rs` reads it
+- The picture is a text file, `crates/buu-tui/src/banner.ans`, with 24-bit color codes. `banner.rs` reads it
   with `include_str!`, and the binary has no image code.
 
 - A new module, `crates/buu-tui/src/banner.rs`, has the letters as a constant and one
@@ -143,12 +147,15 @@ Rules for the picture:
 
 ### Tasks for the worker
 
-1. Read `Item`, `App::rows` and `draw_conversation` in `crates/buu-tui/src/lib.rs`.
-   Make sure where a first item fits and how the row cache treats it. Correct this RFC
-   where a detail differs, before any code.
+1. Done. `draw_conversation` shows its placeholder only while `items` is empty, so a
+   first `Item::Banner` replaces it. The row cache keys on the width, and the form of the
+   banner also depends on the size. The form goes into the cache key. The form comes
+   from the size of the terminal, because the height of the conversation area changes
+   with each line of the input box and would rebuild each row.
 2. Make the picture from `docs/images/buu.png`. Start from the output of a tool that
-   turns an image into ASCII text, such as `chafa` or `jp2a`, and clean it by hand.
-   Save it as `crates/buu-tui/src/banner.txt`.
+   turns an image into text. `chafa` with half-block symbols gives the picture, after
+   the beige background of the image is made transparent. Save it as
+   `crates/buu-tui/src/banner.ans`.
 3. Show the picture to the maintainer and get an approval before the next task. The likeness of the picture is not a thing that a test can measure.
 4. Write `banner.rs` with its tests.
 5. Add `Item::Banner`, the option and the `/new` case.
@@ -163,15 +170,14 @@ These rules from `AGENTS.md` apply:
 - In the TUI, convert numbers with `buu_tui::num`, and take colors from the theme.
 - `.editorconfig` is a protected file. If the picture needs an exception there, ask
   the user first.
-- The typos check and the file-name check can flag `banner.txt`. Add an exclusion for
+- The typos check and the file-name check can flag `banner.ans`. Add an exclusion for
   the file, and do not change the picture to pass a check.
 
 ### Acceptance checks
 
 Tests in `banner.rs`:
 
-- `banner.txt` has at most 16 lines, each line has at most 34 characters, and each
-  character is printable ASCII.
+- `banner.ans` parses to 16 rows of 32 cells, with 24-bit colors and no escape code left.
 - For an area of 80 columns and 20 rows, the lines have the rows of the picture, the
   version, the model and the hint.
 - For an area of 60 columns and 14 rows, the lines have the five rows of the letters
@@ -194,7 +200,8 @@ Other checks:
 - `banner = false` parses in `Config`.
 - `just bench-tui` gives the baseline of `docs/PLAN.md` for the first frame, within
   the spread of the runs.
-- The maintainer approved the picture.
+- The maintainer approved the picture. The first draft in ASCII was rejected, and the
+  color picture was chosen from the options.
 
 ## Impact and migration
 
@@ -204,8 +211,8 @@ start. To roll back, revert the commit.
 ## Drawbacks
 
 - The full banner takes up to 16 rows of the first screen.
-- A picture of 34 columns and 16 rows in one color is coarse. The figure is clear only
-  after hand work, and a later change to the mascot needs that work again.
+- A picture of 32 columns and 16 rows is coarse, and it needs a terminal with 24-bit
+  color. A later change to the mascot needs the picture made again with `chafa`.
 - The banner repeats the model and the project, which the frame of the input box
   already has.
 - A user who starts buu many times a day can find it noise, and has to learn the key.
@@ -214,7 +221,7 @@ start. To roll back, revert the commit.
 
 ## Alternatives considered
 
-- Only the word `buu` in ASCII letters. It is small and clear at each size. The
+- Only the word `buu` in letters. It is small and clear at each size. The
   maintainer chose the mascot.
 - A picture in color, made of half-block characters. It is much closer to the image.
   It needs 24-bit color, and the `default` theme uses the 16 colors of the terminal.
@@ -233,11 +240,9 @@ start. To roll back, revert the commit.
 
 ## Open questions
 
-1. Does a second picture in color follow for the themes with 24-bit color?
-2. Does the picture use one color, as proposed, or one color for each part of the
-   figure?
-3. Does the banner also show the count of the MCP servers and of the skills?
-4. Is the banner on by default, as proposed?
+1. Does the banner also show the count of the MCP servers and of the skills?
+2. Is the banner on by default, as proposed?
+3. Does a terminal with 16 colors get a picture in a later change?
 
 ## Decision
 

@@ -135,6 +135,14 @@ directory shows its content. Esc closes the list and keeps the text. The model g
 prompt as you typed it, and a rule in its instructions says to read the file that an
 `@` path names. A path with a space goes in as `@"my notes/plan.md"`.
 
+A new session starts with a banner. It has the mascot in color. Beside it are the version,
+the model, the project and its git branch, the agent profile if there is one, and a hint. The picture
+needs a terminal with 24-bit color (`COLORTERM=truecolor`) and at least 72 columns and
+18 rows for the conversation. A smaller area gets the word `buu` in letters, and a
+smaller one still gets the line `buu 0.1.0`. The banner scrolls up with the first
+message. `-c` and `--resume` have none, and `/new` shows it again. `banner = false` in the
+config file turns it off.
+
 `/theme` lists the themes and `/theme <name>` sets one: `default`, `catppuccin-latte`,
 `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha` or `tokyo-night`.
 `default` uses the 16 colours of the terminal. The others need 24-bit colour.
@@ -212,6 +220,7 @@ model_effort = "auto"                              # reasoning effort, see Usage
 instructions = "Extra text added to the system prompt."
 theme = "catppuccin-mocha"                         # interactive UI colours, see /theme
 sidebar = true                                     # false hides the sidebar
+banner = true                                      # false starts a session with no banner
 approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller

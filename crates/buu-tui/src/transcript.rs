@@ -31,6 +31,8 @@ pub struct Ctx<'a> {
     pub expanded: bool,
     /// Animation frame counter.
     pub frame: usize,
+    /// How much of the banner fits.
+    pub form: super::banner::Form,
 }
 
 /// A duration as `165ms`, `3.2s` or `2m 05s`.
@@ -440,6 +442,7 @@ pub fn block_rows(items: &[Item], prev: Option<&Item>, cx: &Ctx) -> Vec<Line<'st
                 ));
             }
         }
+        Item::Banner(info) => out.extend(super::banner::lines(info, cx.form, cx.width, t)),
         Item::Assistant(text) => out.extend(markdown::render(text.trim_end(), cx.width, t)),
         Item::Tool { .. } => out.extend(tool_rows(items, cx)),
         Item::Notice(text) => {

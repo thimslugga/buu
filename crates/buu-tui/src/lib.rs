@@ -11,6 +11,7 @@
 #![deny(clippy::as_conversions)]
 
 pub mod agents;
+pub mod banner;
 pub mod commands;
 pub mod complete;
 pub mod highlight;
@@ -80,6 +81,8 @@ pub enum Item {
         children: Vec<Item>,
     },
     Notice(String),
+    /// The banner at the start of a session.
+    Banner(Box<banner::BannerInfo>),
     /// A prompt that buu sent, not the user. `label` says why: `goal` or `btw`.
     Auto {
         label: String,
@@ -159,7 +162,7 @@ const SPEED_HISTORY: usize = 64;
 #[derive(Default)]
 struct RowCache {
     /// Width, theme and expansion the rows were made for.
-    key: Option<(usize, &'static str, bool)>,
+    key: Option<(usize, &'static str, bool, banner::Form)>,
     blocks: Vec<CachedBlock>,
 }
 
@@ -207,6 +210,8 @@ pub struct App {
     pub catalog: Vec<ProviderModels>,
     /// The `/models` picker, when it is open.
     pub picker: Option<Overlay>,
+    /// The banner, and what decides its form.
+    pub banner: banner::BannerState,
     /// The goal of `/goal`, as the last event of the agent told it.
     pub goal: Option<GoalView>,
     /// The directories of command files.
@@ -254,6 +259,7 @@ impl App {
             branch: None,
             catalog: Vec::new(),
             picker: None,
+            banner: banner::BannerState::default(),
             goal: None,
             commands: Vec::new(),
             complete: complete::State::default(),
@@ -315,6 +321,37 @@ impl App {
             *s = state;
             self.touch(at);
         }
+    }
+
+    /// The project is the working directory, and its git branch.
+    fn set_project(&mut self, cwd: &Path) {
+        self.project = cwd
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.branch = git_branch(cwd);
+    }
+
+    /// Sets the banner up, and shows it when it is on. Call it after the project is set.
+    fn start_banner(&mut self, enabled: bool, version: String) {
+        self.banner.enabled = enabled;
+        self.banner.version = version;
+        self.banner.truecolor = banner::truecolor_from_env();
+        if enabled {
+            self.push_banner();
+        }
+    }
+
+    /// Puts the banner at the end of the conversation: at the start, and after `/new`.
+    pub fn push_banner(&mut self) {
+        let info = banner::BannerInfo {
+            version: self.banner.version.clone(),
+            model: self.model.clone(),
+            project: self.project.clone(),
+            branch: self.branch.clone(),
+            agent: self.config.agent.clone(),
+        };
+        self.push_item(Item::Banner(Box::new(info)));
     }
 
     pub fn show_goal(&mut self) {
@@ -747,7 +784,8 @@ impl App {
     /// Brings the cached rows up to date for `width` columns. Returns the row count.
     fn refresh_rows(&self, width: usize) -> usize {
         let mut cache = self.cache.borrow_mut();
-        let key = (width, self.theme.name, self.expanded);
+        let form = self.banner.form();
+        let key = (width, self.theme.name, self.expanded, form);
         if cache.key != Some(key) {
             cache.key = Some(key);
             cache.blocks.clear();
@@ -769,6 +807,7 @@ impl App {
             theme: &self.theme,
             expanded: self.expanded,
             frame: self.frame,
+            form,
         };
         let is_tool = |it: &Item| matches!(it, Item::Tool { .. });
         let mut start = cache.blocks.last().map_or(0, |b| b.end);
@@ -941,6 +980,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     ])
     .areas(main);
 
+    app.banner.area.set((main.width, area.height));
     draw_conversation(f, conv, app);
 
     // The composer: input or approval prompt, in a frame that names the project
@@ -1139,6 +1179,10 @@ pub struct Options {
     pub agent: Option<String>,
     /// The paths that `@` does not list.
     pub protect: buu_agent::protect::Protect,
+    /// Start a session with the banner.
+    pub banner: bool,
+    /// The version that the banner shows.
+    pub version: String,
 }
 
 /// Carries out what a submitted line asks for. `lookup` takes the answer of a model
@@ -1164,6 +1208,10 @@ fn act(
             send(Command::Compact);
         }
         Action::Fork => send(Command::Fork),
+        Action::NewSession if app.banner.enabled => {
+            app.push_banner();
+            send(Command::NewSession);
+        }
         Action::NewSession => send(Command::NewSession),
         Action::SwitchModel(m) => send(Command::SwitchModel(m)),
         Action::Models => {
@@ -1289,6 +1337,8 @@ pub async fn run(
         ephemeral_session,
         agent,
         protect,
+        banner,
+        version,
     } = opts;
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut app = App::new(model, session);
@@ -1298,12 +1348,9 @@ pub async fn run(
     app.skills = skills;
     app.commands = command_dirs;
     app.config = settings::ConfigState::new(settings, config_path, ephemeral_session, agent);
-    app.project = cwd
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    app.branch = git_branch(&cwd);
+    app.set_project(&cwd);
     app.catalog = models::builtin(&models::Env::from_process());
+    app.start_banner(banner, version);
     let (lookup_tx, mut lookup_rx) = mpsc::unbounded_channel();
     for note in notices {
         app.notice(note);
@@ -1669,6 +1716,80 @@ mod tests {
         });
         assert_eq!(app.inflight, 1);
         assert!(screen(&app, 100, 30).contains("btw › one more thing"));
+    }
+
+    fn banner_app(enabled: bool) -> App {
+        let mut app = App::new("anthropic/claude-opus-5-5".into(), "s".into());
+        app.project = "buu".into();
+        app.banner.enabled = enabled;
+        app.banner.truecolor = true;
+        app.banner.version = "0.1.0".into();
+        if enabled {
+            app.push_banner();
+        }
+        app
+    }
+
+    #[test]
+    fn a_new_session_draws_the_banner_at_the_top_of_the_conversation() {
+        let app = banner_app(true);
+        // The sidebar takes the right side at this width, and the conversation keeps 90.
+        let shown = screen(&app, 130, 30);
+        let rows: Vec<&str> = shown.lines().collect();
+        assert!(
+            rows[0].contains("▄") || rows[1].contains("▄") || rows[2].contains("▄"),
+            "{shown}"
+        );
+        for want in [
+            "buu 0.1.0",
+            "model",
+            "anthropic/claude-opus-5-5",
+            "/help lists the commands",
+        ] {
+            assert!(shown.contains(want), "{want}\n{shown}");
+        }
+        assert!(
+            !shown.contains("Type a message"),
+            "the banner replaces the placeholder"
+        );
+    }
+
+    #[test]
+    fn with_the_banner_off_the_screen_is_the_same_as_before() {
+        let shown = screen(&banner_app(false), 100, 30);
+        assert!(shown.contains("Type a message, or /help for the commands."));
+        assert!(!shown.contains("buu 0.1.0"));
+    }
+
+    #[test]
+    fn after_the_first_prompt_the_banner_is_above_it() {
+        let mut app = banner_app(true);
+        app.push_user("fix the bug".into());
+        let shown = screen(&app, 130, 40);
+        let banner = shown.find("buu 0.1.0").unwrap();
+        let prompt = shown.find("fix the bug").unwrap();
+        assert!(banner < prompt, "{shown}");
+    }
+
+    #[test]
+    fn a_small_terminal_gets_the_letters_or_one_line() {
+        let app = banner_app(true);
+        let letters = screen(&app, 60, 20);
+        assert!(letters.contains("|_.__/ \\__,_|\\__,_|"), "{letters}");
+        assert!(!letters.contains('▄'));
+        let line = screen(&app, 30, 10);
+        assert!(
+            line.contains("buu 0.1.0") && !line.contains("|_.__/"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn without_true_color_the_picture_gives_way_to_the_letters() {
+        let mut app = banner_app(true);
+        app.banner.truecolor = false;
+        let shown = screen(&app, 130, 30);
+        assert!(shown.contains("|_.__/") && !shown.contains('▄'), "{shown}");
     }
 
     #[test]

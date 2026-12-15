@@ -67,6 +67,8 @@ pub struct Config {
     pub theme: Option<String>,
     /// Show the sidebar in the interactive UI. On by default.
     pub sidebar: Option<bool>,
+    /// Start a new session of the interactive UI with a banner. On by default.
+    pub banner: Option<bool>,
     /// Which of `read`, `write`, `edit` and `shell` the model gets. All four by default.
     pub builtin_tools: Option<Vec<String>>,
     /// What an agent profile is for. Shown when the profile starts.

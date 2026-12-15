@@ -156,6 +156,7 @@ keys.
 | `sandbox_rw`      | list of paths   | empty                                                                                                  |
 | `theme`           | string          | `default`                                                                                              |
 | `sidebar`         | boolean         | `true`                                                                                                 |
+| `banner`          | boolean         | `true`                                                                                                 |
 | `description`     | string          | none. For an agent profile                                                                             |
 | `lsp`             | table of tables | empty. One `[lsp.NAME]` table for each language server: `command`, `args`, `language` and `extensions` |
 

@@ -114,6 +114,9 @@ async fn run(cli: Cli) -> i32 {
                 agent: cli.agent.clone(),
                 config_path: config_file(&cli),
                 ephemeral_session: cli.ephemeral_session,
+                // A session that comes back has a conversation that fills the screen.
+                banner: cfg.banner.unwrap_or(true) && !cli.continue_last && cli.resume.is_none(),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
                 protect: buu_agent::protect::Protect::new(
                     cfg.protect.clone(),
                     std::env::current_dir().unwrap_or_default(),
