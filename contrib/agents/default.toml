@@ -5,7 +5,7 @@
 description = "General coding work with the default settings"
 model_effort = "auto"
 approval = "ask"
-builtin_tools = ["read", "write", "edit", "shell"]
+builtin_tools = ["read", "write", "edit", "shell", "web_fetch"]
 subagent = true
 monty = true
 todos = true

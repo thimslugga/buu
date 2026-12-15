@@ -23,7 +23,7 @@ pub fn summarize_input(raw: &str) -> (String, Option<String>) {
         return (raw.chars().take(80).collect(), None);
     };
     let path = v.get("path").and_then(|s| s.as_str()).map(str::to_owned);
-    for key in ["command", "path", "task", "code"] {
+    for key in ["command", "path", "url", "task", "code"] {
         if let Some(s) = v.get(key).and_then(|s| s.as_str()) {
             let line = s.lines().next().unwrap_or("").chars().take(100).collect();
             return (line, path);
@@ -362,6 +362,10 @@ The test fails because `ratio` divides by zero.
         assert_eq!(
             summarize_input(r#"{"command":"ls\nmore"}"#),
             ("ls".to_owned(), None)
+        );
+        assert_eq!(
+            summarize_input(r#"{"url":"https://a.b/c","prompt":"p"}"#).0,
+            "https://a.b/c"
         );
         assert_eq!(
             summarize_input(r#"{"path":"a/b.rs","x":1}"#),

@@ -3,7 +3,7 @@ id: "0002"
 title: "turn on the web fetch tool"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-13"
+updated: "2026-12-14"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -245,7 +245,7 @@ Other tests:
 
 - A fetch with a `prompt` returns the scripted answer of the summary model. Strands
   reuses a model instance as the summary model, and the test scripts that reply too.
-- `driver_options` with `sandbox_offline = true` has no `web_fetch` in its tools.
+- `tools_for` with `sandbox_offline = true` has no `web_fetch` in its tools.
 - `summarize_input` shows the URL of a `web_fetch` call.
 - `kind("web_fetch")` in `buu-acp` is `fetch`.
 

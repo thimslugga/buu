@@ -7,21 +7,22 @@ environment).
 
 ## Verified
 
-| Question                   | Answer                                                                                                                                                     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Built-in tools             | `shell`, `read`, `write`, `edit`, `web_fetch`, `web_search`, `programmatic_tool_caller`, `subagent` (`BuiltinToolName`). Pi's four are all present.        |
-| Turn built-ins off or trim | `builtin_tools`: a list pins exactly those tools (an empty list disables all), and a `BuiltinToolsConfig` edits the defaults.                              |
-| Replace a built-in         | Drop it via `builtin_tools`, then add the replacement with `tools(..)`. A name collision fails at construction.                                            |
-| System prompt              | `system_prompt` replaces the harness prompt and `instructions`. `instructions` appends a block after the harness contract.                                 |
-| `AGENTS.md`                | Loaded by the default `environment` builtin plugin, which injects platform, date, cwd and the project `AGENTS.md` before each user turn.                   |
-| Skills                     | `skills` option. The default is `./.agent/skills` if it exists. A consumer `AgentSkills` plugin overrides it.                                              |
-| Sessions                   | On by default, random 8-hex id under `./.agent/sessions`. `session` option or `session_manager` overrides.                                                 |
-| Memory                     | On by default under `./.agent/memory`. Call `Agent::shutdown` to persist pending extraction.                                                               |
-| MCP                        | `mcp_servers`: path to a JSON file or inline map. Needs the `mcp` feature. Tools are prefixed with the server name.                                        |
-| Approval                   | `interventions` accepts the presets `"ask"` and `"smart"`, a natural-language policy, a `.cedar` file, or a handler. Off by default. Subagents inherit it. |
-| Model strings              | `"provider/name"` or a bare Bedrock id. The default is Bedrock Opus 5.5. The `effort` option controls reasoning. buu sets it with `model_effort`.          |
-| To-do list                 | The SDK's `Todos` plugin: a `todo_write` tool and a reminder every ten model calls. Off unless passed in `plugins`. A session saves the list.              |
-| Extension points           | `plugins(..)` (SDK `Plugin` trait), `tools(..)`, `sandbox`, `storage`, `conversation_manager`, `retry_strategy`, `tool_executor`.                          |
+| Question                   | Answer                                                                                                                                                                                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Built-in tools             | `shell`, `read`, `write`, `edit`, `web_fetch`, `web_search`, `programmatic_tool_caller`, `subagent` (`BuiltinToolName`). Pi's four are all present.                                                                                                      |
+| `web_fetch` transport      | `BuiltinToolsConfig.web_fetch` takes a `WebFetchConfig`. `WebFetchTransport::Direct` fetches inside the process. The default `Curl` needs `curl`. Intervention handlers run in registration order, a deny stops the chain, and helper agents share them. |
+| Turn built-ins off or trim | `builtin_tools`: a list pins exactly those tools (an empty list disables all), and a `BuiltinToolsConfig` edits the defaults.                                                                                                                            |
+| Replace a built-in         | Drop it via `builtin_tools`, then add the replacement with `tools(..)`. A name collision fails at construction.                                                                                                                                          |
+| System prompt              | `system_prompt` replaces the harness prompt and `instructions`. `instructions` appends a block after the harness contract.                                                                                                                               |
+| `AGENTS.md`                | Loaded by the default `environment` builtin plugin, which injects platform, date, cwd and the project `AGENTS.md` before each user turn.                                                                                                                 |
+| Skills                     | `skills` option. The default is `./.agent/skills` if it exists. A consumer `AgentSkills` plugin overrides it.                                                                                                                                            |
+| Sessions                   | On by default, random 8-hex id under `./.agent/sessions`. `session` option or `session_manager` overrides.                                                                                                                                               |
+| Memory                     | On by default under `./.agent/memory`. Call `Agent::shutdown` to persist pending extraction.                                                                                                                                                             |
+| MCP                        | `mcp_servers`: path to a JSON file or inline map. Needs the `mcp` feature. Tools are prefixed with the server name.                                                                                                                                      |
+| Approval                   | `interventions` accepts the presets `"ask"` and `"smart"`, a natural-language policy, a `.cedar` file, or a handler. Off by default. Subagents inherit it.                                                                                               |
+| Model strings              | `"provider/name"` or a bare Bedrock id. The default is Bedrock Opus 5.5. The `effort` option controls reasoning. buu sets it with `model_effort`.                                                                                                        |
+| To-do list                 | The SDK's `Todos` plugin: a `todo_write` tool and a reminder every ten model calls. Off unless passed in `plugins`. A session saves the list.                                                                                                            |
+| Extension points           | `plugins(..)` (SDK `Plugin` trait), `tools(..)`, `sandbox`, `storage`, `conversation_manager`, `retry_strategy`, `tool_executor`.                                                                                                                        |
 
 ## Subagents, Monty and Cedar
 

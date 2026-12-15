@@ -12,6 +12,7 @@ pub mod notes;
 pub mod protect;
 pub mod sandbox;
 pub mod service;
+pub mod web;
 
 pub use driver::{
     AgentDriver, Approval, ApprovalRequest, DriverOptions, HistoryItem, Todo, TodoStatus, UiEvent,

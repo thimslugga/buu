@@ -3,7 +3,7 @@
 
 description = "Plans the work and changes no file"
 model_effort = "high"
-builtin_tools = ["read", "shell"]
+builtin_tools = ["read", "shell", "web_fetch"]
 instructions = """
 You plan work and do not carry it out. Read the code, then answer with a numbered plan
 that names the files to change. Use the shell only to read: list, search and inspect.

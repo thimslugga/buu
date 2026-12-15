@@ -66,6 +66,7 @@ tokio-util = "0.7.20"
 toml = "1.2.3"
 toml_edit = "0.25.21"
 unicode-width = "0.2.3"
+url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 insta = "1.49.0"
 proptest = "1.12.0"

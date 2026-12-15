@@ -193,7 +193,7 @@ fn driver_options(
         subagent: cfg.subagent.unwrap_or(true),
         monty: cfg.monty.unwrap_or(true),
         todos: cfg.todos.unwrap_or(true),
-        builtin_tools: cfg.builtin_tools.clone(),
+        builtin_tools: tools_for(cfg),
         extensions: extensions(cli, cfg)?,
         ..Default::default()
     })
@@ -464,6 +464,21 @@ fn extensions(
         extensions.extend(lsp_extension(cfg, None));
     }
     Ok(extensions)
+}
+
+/// The `builtin_tools` of the driver. With `sandbox_offline`, the model gets no
+/// `web_fetch`, which fetches from the process and not through the sandbox.
+fn tools_for(cfg: &Config) -> Option<Vec<String>> {
+    if !cfg.sandbox_offline {
+        return cfg.builtin_tools.clone();
+    }
+    let mut tools = cfg.builtin_tools.clone().unwrap_or_else(|| {
+        ["read", "write", "edit", "shell"]
+            .map(str::to_owned)
+            .to_vec()
+    });
+    tools.retain(|t| t != "web_fetch");
+    Some(tools)
 }
 
 /// The language server extension, when the config lists a server.

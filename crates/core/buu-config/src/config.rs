@@ -475,7 +475,7 @@ mod tests {
             assert_eq!(c.model, None, "{name}");
             for tool in c.builtin_tools.iter().flatten() {
                 assert!(
-                    ["read", "write", "edit", "shell"].contains(&tool.as_str()),
+                    ["read", "write", "edit", "shell", "web_fetch"].contains(&tool.as_str()),
                     "{name}: {tool}"
                 );
             }

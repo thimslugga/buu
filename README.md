@@ -8,7 +8,7 @@ and `strands-harness` are pinned to the current developer preview release `=0.1.
 
 ## Overview
 
-- Tools: `read`, `write`, `edit` and `shell`, plus any MCP server you configure.
+- Tools: `read`, `write`, `edit`, `shell` and `web_fetch`, plus any MCP server you configure.
 - Sessions are saved to `.agent/sessions` and can be resumed.
 
 ## Install
@@ -95,7 +95,8 @@ when the provider doesn't support the level.
 
 ## Approvals
 
-`read` always runs. `write`, `edit` and `shell` need approval.
+`read` always runs. `write`, `edit` and `shell` need approval. `web_fetch` asks one time
+for each host (see "Web fetch").
 
 | Mode            | Behaviour                                                           |
 | --------------- | ------------------------------------------------------------------- |
@@ -225,7 +226,7 @@ approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller
 todos = true                                       # false removes todo_write
-builtin_tools = ["read", "write", "edit", "shell"] # leave a name out to remove that tool
+builtin_tools = ["read", "write", "edit", "shell", "web_fetch"] # leave a name out to remove that tool
 sandbox = false                                    # run shell commands in bubblewrap
 sandbox_offline = false                            # true cuts the network in the sandbox
 sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
@@ -499,6 +500,22 @@ interface remains (this also blocks downloads such as `cargo fetch`). By default
 the network is open, so a command can send data out. Bare names in `protect`
 (such as `.env`) are hidden only in the project directory, and only `shell` is
 sandboxed (`read`, `write` and `edit` use `protect`).
+
+## Web fetch
+
+`web_fetch` reads a web page. The tool takes a `url` and an optional `prompt`. With a
+`prompt`, a small model answers it from the page. The fetch runs inside the buu process,
+so it works with no `curl` on the machine.
+
+- buu asks one time for each host in a session. After you approve, later fetches of that
+  host run without a question. A refusal is not remembered. `/new` and `/resume` clear
+  the approved hosts.
+- buu denies cloud metadata addresses, such as `169.254.169.254`, in every mode. The
+  private ranges and `localhost` are allowed after you approve the host.
+- With `--yolo`, the Cedar policy alone decides. In print and JSON mode a fetch is
+  denied unless a policy permits it.
+- `sandbox_offline = true` removes the tool.
+- buu does not check where a redirect leads, or which address a DNS name resolves to.
 
 ## Limitations
 

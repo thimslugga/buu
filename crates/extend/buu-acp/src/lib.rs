@@ -542,6 +542,7 @@ fn kind(tool: &str) -> &'static str {
         "read" => "read",
         "write" | "edit" => "edit",
         "shell" => "execute",
+        "web_fetch" => "fetch",
         _ => "other",
     }
 }
