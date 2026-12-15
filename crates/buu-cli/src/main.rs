@@ -467,7 +467,8 @@ fn extensions(
 }
 
 /// The `builtin_tools` of the driver. With `sandbox_offline`, the model gets no
-/// `web_fetch`, which fetches from the process and not through the sandbox.
+/// `web_fetch` and `web_search`. The first fetches from the process and not through the
+/// sandbox, and the second asks a provider over the network.
 fn tools_for(cfg: &Config) -> Option<Vec<String>> {
     if !cfg.sandbox_offline {
         return cfg.builtin_tools.clone();
@@ -477,7 +478,7 @@ fn tools_for(cfg: &Config) -> Option<Vec<String>> {
             .map(str::to_owned)
             .to_vec()
     });
-    tools.retain(|t| t != "web_fetch");
+    tools.retain(|t| t != "web_fetch" && t != "web_search");
     Some(tools)
 }
 
@@ -600,6 +601,27 @@ fn report(message: impl std::fmt::Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_sandbox_removes_both_web_tools() {
+        let mut cfg = Config::default();
+        assert_eq!(tools_for(&cfg), None);
+        cfg.sandbox_offline = true;
+        assert_eq!(
+            tools_for(&cfg),
+            Some(
+                ["read", "write", "edit", "shell"]
+                    .map(str::to_owned)
+                    .to_vec()
+            )
+        );
+        cfg.builtin_tools = Some(
+            ["read", "web_fetch", "web_search"]
+                .map(str::to_owned)
+                .to_vec(),
+        );
+        assert_eq!(tools_for(&cfg), Some(vec!["read".to_owned()]));
+    }
 
     /// A config file and an agents directory in `dir`.
     fn files(dir: &std::path::Path) -> Cli {

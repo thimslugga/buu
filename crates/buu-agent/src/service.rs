@@ -142,6 +142,7 @@ fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
 
 impl Worker {
     async fn run(mut self) {
+        self.search_notice();
         loop {
             let cmd = match self.pending.pop_front() {
                 Some(c) => c,
@@ -162,6 +163,13 @@ impl Worker {
         let _ = self.events.send(event);
     }
 
+    /// Tells the user why `web_search` is off, when `builtin_tools` lists it.
+    fn search_notice(&self) {
+        if let Some(message) = self.driver.web_search_notice() {
+            self.notice(message);
+        }
+    }
+
     fn notice(&self, message: String) {
         self.send(UiEvent::Notice { message });
     }
@@ -180,7 +188,10 @@ impl Worker {
             }
             Command::Goal(condition) => self.set_goal(condition).await,
             Command::SwitchModel(m) => match self.driver.switch_model(m.clone()).await {
-                Ok(()) => self.notice(format!("model: {m}")),
+                Ok(()) => {
+                    self.notice(format!("model: {m}"));
+                    self.search_notice();
+                }
                 Err(e) => self.notice(format!("model switch failed: {e}")),
             },
             Command::NewSession => match self.driver.new_session().await {
@@ -225,7 +236,10 @@ impl Worker {
         };
         match result {
             Ok(Loaded { opts, info }) => match self.driver.replace_options(opts).await {
-                Ok(()) => self.send(UiEvent::AgentSwitched { info }),
+                Ok(()) => {
+                    self.send(UiEvent::AgentSwitched { info });
+                    self.search_notice();
+                }
                 Err(e) => self.notice(format!("agent switch failed: {e}")),
             },
             Err(e) => self.notice(format!("agent switch failed: {e}")),

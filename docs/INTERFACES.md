@@ -143,7 +143,7 @@ keys.
 | `model_effort`    | string          | `auto`                                                                                                 |
 | `instructions`    | string          | none                                                                                                   |
 | `approval`        | `ask` or `off`  | `ask`                                                                                                  |
-| `builtin_tools`   | list of strings | `read`, `write`, `edit`, `shell` and `web_fetch`                                                       |
+| `builtin_tools`   | list of strings | `read`, `write`, `edit`, `shell`, `web_fetch` and `web_search`                                         |
 | `subagent`        | boolean         | `true`                                                                                                 |
 | `monty`           | boolean         | `true`                                                                                                 |
 | `todos`           | boolean         | `true`                                                                                                 |
@@ -162,17 +162,18 @@ keys.
 
 ## Tools of the model
 
-| Tool                       | Needs approval         | Turned off by                             |
-| -------------------------- | ---------------------- | ----------------------------------------- |
-| `read`                     | No                     | `builtin_tools`                           |
-| `write`                    | Yes                    | `builtin_tools`                           |
-| `edit`                     | Yes                    | `builtin_tools`                           |
-| `shell`                    | Yes                    | `builtin_tools`                           |
-| `web_fetch`                | One time for each host | `builtin_tools`, `sandbox_offline = true` |
-| `subagent`                 | No                     | `subagent = false`                        |
-| `programmatic_tool_caller` | No                     | `monty = false`                           |
-| `todo_write`               | No                     | `todos = false`                           |
-| `lsp_diagnostics`          | No                     | no `[lsp.NAME]` table                     |
+| Tool                       | Needs approval         | Turned off by                                                                     |
+| -------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| `read`                     | No                     | `builtin_tools`                                                                   |
+| `write`                    | Yes                    | `builtin_tools`                                                                   |
+| `edit`                     | Yes                    | `builtin_tools`                                                                   |
+| `shell`                    | Yes                    | `builtin_tools`                                                                   |
+| `web_fetch`                | One time for each host | `builtin_tools`, `sandbox_offline = true`                                         |
+| `web_search`               | No                     | `builtin_tools`, `sandbox_offline = true`, a Cedar policy, a model with no search |
+| `subagent`                 | No                     | `subagent = false`                                                                |
+| `programmatic_tool_caller` | No                     | `monty = false`                                                                   |
+| `todo_write`               | No                     | `todos = false`                                                                   |
+| `lsp_diagnostics`          | No                     | no `[lsp.NAME]` table                                                             |
 
 Tools also come from the MCP servers of `mcp_servers` and from the command-line tool
 definitions. Each of those tools needs approval. A call that a helper agent or a Monty

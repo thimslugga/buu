@@ -3,7 +3,7 @@
 
 description = "Reads the code and answers questions, and changes no file"
 model_effort = "medium"
-builtin_tools = ["read", "shell", "web_fetch"]
+builtin_tools = ["read", "shell", "web_fetch", "web_search"]
 todos = false
 instructions = """
 You answer questions about the code and do not change it. Use the shell only to read:

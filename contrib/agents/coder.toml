@@ -3,7 +3,7 @@
 
 description = "Everyday coding work: small changes, tested before the report"
 model_effort = "high"
-builtin_tools = ["read", "write", "edit", "shell", "web_fetch"]
+builtin_tools = ["read", "write", "edit", "shell", "web_fetch", "web_search"]
 instructions = """
 Make the smallest change that completes the task. Use the helpers and the patterns that
 the project already has. After a change, run the tests and the linters of the project.

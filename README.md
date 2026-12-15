@@ -8,7 +8,7 @@ and `strands-harness` are pinned to the current developer preview release `=0.1.
 
 ## Overview
 
-- Tools: `read`, `write`, `edit`, `shell` and `web_fetch`, plus any MCP server you configure.
+- Tools: `read`, `write`, `edit`, `shell`, `web_fetch` and `web_search`, plus any MCP server you configure.
 - Sessions are saved to `.agent/sessions` and can be resumed.
 
 ## Install
@@ -96,7 +96,7 @@ when the provider doesn't support the level.
 ## Approvals
 
 `read` always runs. `write`, `edit` and `shell` need approval. `web_fetch` asks one time
-for each host (see "Web fetch").
+for each host (see "Web fetch"). `web_search` never asks (see "Web search").
 
 | Mode            | Behaviour                                                           |
 | --------------- | ------------------------------------------------------------------- |
@@ -226,7 +226,7 @@ approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller
 todos = true                                       # false removes todo_write
-builtin_tools = ["read", "write", "edit", "shell", "web_fetch"] # leave a name out to remove that tool
+builtin_tools = ["read", "write", "edit", "shell", "web_fetch", "web_search"] # leave a name out to remove that tool
 sandbox = false                                    # run shell commands in bubblewrap
 sandbox_offline = false                            # true cuts the network in the sandbox
 sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
@@ -516,6 +516,22 @@ so it works with no `curl` on the machine.
   denied unless a policy permits it.
 - `sandbox_offline = true` removes the tool.
 - buu does not check where a redirect leads, or which address a DNS name resolves to.
+
+## Web search
+
+`web_search` lets the model find a page, and `web_fetch` then reads it. The provider
+runs the search inside the model call, so buu cannot ask before a search and the Cedar
+policy does not see it. The provider may bill each search.
+
+- The tool is on for `anthropic/` and `openai/` models, and for `bedrock/` and
+  `bedrock-mantle/` models. On a Bedrock model without native search, the call needs
+  the IAM permission `bedrock-agentcore:InvokeWebSearch`.
+- buu leaves the tool out when a Cedar policy is set, when `sandbox_offline = true`,
+  and when the model has no search, such as a model from `ollama/`.
+- If `builtin_tools` lists `web_search` and buu leaves it out, buu shows the reason at
+  the start and after a model or agent switch.
+- The UI does not show a native search as a tool line, because the stream does not
+  report it.
 
 ## Limitations
 

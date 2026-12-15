@@ -3,7 +3,7 @@ id: "0004"
 title: "turn on the web search tool"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-14"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -72,8 +72,8 @@ Non-goals:
 4. If buu leaves the tool out and the user listed it in `builtin_tools`, the UI shows
    a notice at the start with the reason.
 5. If the tool is off, the system prompt does not list it.
-6. If the stream has events for a native search, the UI shows them as a tool line with
-   the query.
+6. The UI does not show a line for a native search. The Anthropic stream of `strands` 0.1.0
+   only logs the `server_tool_use` blocks and does not send an event for them.
 
 ### Design
 
@@ -84,17 +84,20 @@ Non-goals:
 
   ```rust
   /// `Ok(())` if `web_search` can be offered, or the reason it cannot.
-  fn web_search_allowed(
-      opts: &DriverOptions,
-      model: Option<&ModelSource>,
-  ) -> Result<(), &'static str>;
+  pub fn web_search_allowed(opts: &DriverOptions) -> Result<(), &'static str>;
   ```
 
-- `build_agent` calls it and drops the name before it passes the tools to Strands.
-  The switch of a model with `/model` builds the agent again and runs the rule again.
+- `build_agent` calls it and drops the name from the tools and from the prompt before it
+  passes them to Strands. A mapping that names `web_search` makes the Strands build fail
+  for a model with no search. The switch of a model with `/model`
+  builds the agent again and runs the rule again.
+
+- `AgentDriver::web_search_notice` gives the reason when `builtin_tools` lists the tool and
+  the rule drops it. The service task shows it at the start and after a model or agent
+  switch.
 
 - `driver_options` in `crates/buu-cli/src/main.rs` drops the name for
-  `sandbox_offline`, as it does for `web_fetch` in RFC-0002.
+  `sandbox_offline`, as it does for `web_fetch` in RFC-0002. The function is `tools_for`.
 
 - `web_search` joins `NO_APPROVAL_TOOLS`. This matters for the AgentCore mode, where the
   search is a normal tool call.
@@ -125,7 +128,7 @@ These rules from `AGENTS.md` apply:
   `web_search` tool.
 - `web_search_allowed` gives a reason for a set policy, for a model instance and for
   `ollama/llama3`. It gives `Ok` for `anthropic/claude-opus-5-5` with no policy.
-- `driver_options` with `sandbox_offline = true` has no `web_search` in its tools.
+- `tools_for` with `sandbox_offline = true` has no `web_search` in its tools.
 - With `builtin_tools = ["read", "web_search"]` and a policy, the start notice has the
   reason.
 - The system prompt of an agent with the tool off does not have the word `web_search`.
