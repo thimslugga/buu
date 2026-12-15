@@ -257,6 +257,15 @@ pub enum UiEvent {
     Setting { key: String, value: String },
     /// The language servers that run, by name. Not terminal.
     Lsp { servers: Vec<String> },
+    /// The goal of `/goal` changed. `condition` is `None` when there is no goal. Not terminal.
+    Goal {
+        condition: Option<String>,
+        turns: usize,
+        limit: usize,
+        reason: Option<String>,
+    },
+    /// A prompt that buu sent for the goal, not the user. Not terminal.
+    AutoPrompt { text: String },
     /// The agent profile changed. Not terminal.
     AgentSwitched { info: crate::service::AgentInfo },
 }
@@ -363,6 +372,48 @@ pub struct AgentDriver {
 /// User prompts whose turns `/compact` keeps word for word: the latest prompt,
 /// often a correction, and the one before it.
 const KEEP_RECENT_TURNS: usize = 2;
+
+/// What `/goal` asks after a run, to find out if the goal is met.
+const JUDGE_INSTRUCTIONS: &str = "\
+Do not act on anything above and do not call tools. Judge whether the goal below is \
+met by the work in the conversation so far. Answer with one line of JSON and nothing \
+else: {\"met\": true or false, \"reason\": \"one sentence\"}. Say that the goal is met \
+only when the conversation shows it, such as a command that passed.";
+
+/// The answer to the question of `/goal`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub met: bool,
+    pub reason: String,
+}
+
+/// Reads the JSON that the check asks for, with or without a code fence around it.
+///
+/// # Errors
+///
+/// Returns a message that has the text when it is not that JSON.
+pub fn parse_verdict(text: &str) -> Result<Verdict, String> {
+    let bad = || format!("the verdict did not parse: {text}");
+    let body = text.trim();
+    let body = body.strip_prefix("```").map_or(body, |rest| {
+        // A fence can name a language: ```json.
+        let rest = rest.split_once('\n').map_or(rest, |(_, after)| after);
+        rest.trim_end().trim_end_matches("```").trim()
+    });
+    let value: serde_json::Value = serde_json::from_str(body).map_err(|_| bad())?;
+    let met = value
+        .get("met")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(bad)?;
+    let reason = value
+        .get("reason")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(bad)?;
+    Ok(Verdict {
+        met,
+        reason: reason.trim().to_owned(),
+    })
+}
 
 /// Messages `/compact` keeps when the whole conversation is one long turn.
 const KEEP_RECENT_MESSAGES: usize = 10;
@@ -890,12 +941,24 @@ impl AgentDriver {
     /// history when the request names no tools, and the shared prefix can come
     /// from the prompt cache.
     async fn summarize(&self, older: &[Message]) -> strands::Result<String> {
-        let mut messages = older.to_vec();
+        self.complete(older, COMPACT_INSTRUCTIONS, "summary")
+            .await
+            .map_err(|why| strands::Error::other(format!("{why}; the history is unchanged")))
+    }
+
+    /// Asks the model for one answer to `instruction`, after `history`. The request is
+    /// the one of a normal turn, with the system prompt and the tools of the agent.
+    /// Nothing is added to the conversation. `what` names the answer in errors.
+    async fn complete(
+        &self,
+        history: &[Message],
+        instruction: &str,
+        what: &str,
+    ) -> Result<String, String> {
+        let mut messages = history.to_vec();
         messages.push(Message::new(
             Role::User,
-            vec![ContentBlock::Text(strands::TextBlock::new(
-                COMPACT_INSTRUCTIONS,
-            ))],
+            vec![ContentBlock::Text(strands::TextBlock::new(instruction))],
         ));
         let request = ModelRequest {
             messages,
@@ -904,8 +967,6 @@ impl AgentDriver {
             ..ModelRequest::default()
         };
 
-        let failed =
-            |why: String| strands::Error::other(format!("{why}; the history is unchanged"));
         let mut stream = self.agent.model().stream_aggregated(request);
         let mut done = None;
         while let Some(item) = stream.next().await {
@@ -916,22 +977,22 @@ impl AgentDriver {
                 }
                 Ok(_) => {}
                 Err(strands::Error::MaxTokens(_)) => {
-                    return Err(failed("the summary was cut off at the output limit".into()));
+                    return Err(format!("the {what} was cut off at the output limit"));
                 }
-                Err(e) => return Err(failed(format!("the summary failed ({e})"))),
+                Err(e) => return Err(format!("the {what} failed ({e})")),
             }
         }
         let Some(result) = done else {
-            return Err(failed("the model wrote no summary".into()));
+            return Err(format!("the model wrote no {what}"));
         };
         if !matches!(
             result.stop_reason,
             StopReason::EndTurn | StopReason::StopSequence
         ) {
-            return Err(failed(format!(
-                "the summary did not finish (stop reason {})",
+            return Err(format!(
+                "the {what} did not finish (stop reason {})",
                 result.stop_reason
-            )));
+            ));
         }
         let text = result
             .message
@@ -942,9 +1003,26 @@ impl AgentDriver {
             .join("\n");
         let text = text.trim();
         if text.is_empty() {
-            return Err(failed("the model wrote no summary".into()));
+            return Err(format!("the model wrote no {what}"));
         }
         Ok(text.to_owned())
+    }
+
+    /// Asks the model if `condition` holds for the conversation so far. The question is
+    /// not added to the conversation.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the request fails, or when the answer is not the JSON that
+    /// the question asks for. The error then has the text of the answer.
+    pub async fn judge(&self, condition: &str) -> strands::Result<Verdict> {
+        let instruction = format!("{JUDGE_INSTRUCTIONS}\nGoal: {condition}");
+        let messages = self.agent.messages().to_vec();
+        let text = self
+            .complete(&messages, &instruction, "verdict")
+            .await
+            .map_err(strands::Error::other)?;
+        parse_verdict(&text).map_err(strands::Error::other)
     }
 
     /// Branches the current session: copies its saved state to a new id and
@@ -1394,6 +1472,37 @@ fn display_input(tu: &strands::ToolUse) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_verdict_parses_with_or_without_a_code_fence_and_other_text_is_rejected() {
+        let want = Verdict {
+            met: true,
+            reason: "3 tests pass".into(),
+        };
+        let json = r#"{"met": true, "reason": "3 tests pass"}"#;
+        assert_eq!(parse_verdict(json).unwrap(), want);
+        assert_eq!(
+            parse_verdict(&format!("```json\n{json}\n```")).unwrap(),
+            want
+        );
+        assert_eq!(parse_verdict(&format!("```\n{json}\n```\n")).unwrap(), want);
+        assert_eq!(
+            parse_verdict(r#"{"met": false, "reason": " x "}"#).unwrap(),
+            Verdict {
+                met: false,
+                reason: "x".into()
+            }
+        );
+        for bad in [
+            "yes",
+            "",
+            r#"{"met": "yes", "reason": "r"}"#,
+            r#"{"met": true}"#,
+        ] {
+            let err = parse_verdict(bad).unwrap_err();
+            assert!(err.starts_with("the verdict did not parse"), "{bad}: {err}");
+        }
+    }
+
     use super::*;
     use std::fmt::Write as _;
 

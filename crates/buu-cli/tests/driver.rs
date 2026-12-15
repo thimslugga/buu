@@ -1135,3 +1135,201 @@ async fn export_writes_the_conversation_once_and_reports_each_failure() {
     );
     assert!(text.contains("## buu") && text.contains("done"), "{text}");
 }
+
+fn verdict(met: bool, reason: &str) -> MockTurn {
+    MockTurn::text(json!({"met": met, "reason": reason}).to_string())
+}
+
+fn goal_events(events: &[UiEvent]) -> Vec<Option<String>> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::Goal { condition, .. } => Some(condition.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn auto_prompts(events: &[UiEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::AutoPrompt { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_notice(events: &[UiEvent], start: &str) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, UiEvent::Notice { message } if message.starts_with(start)))
+}
+
+async fn run_goal(model: &Arc<MockModel>, commands: Vec<Command>) -> Vec<UiEvent> {
+    let mut svc = service::spawn(AgentDriver::new(opts(model)).await.unwrap());
+    for c in commands {
+        svc.commands.send(c).unwrap();
+    }
+    svc.commands.send(Command::Shutdown).unwrap();
+    drain(&mut svc).await
+}
+
+fn goal(text: &str) -> Command {
+    Command::Goal(Some(text.into()))
+}
+
+#[tokio::test]
+async fn a_goal_that_is_met_at_the_first_check_ends_the_loop() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("I fixed it"),
+        verdict(true, "3 tests pass"),
+    ]));
+    let events = run_goal(&model, vec![goal("all tests pass")]).await;
+    assert!(has_notice(&events, "goal met: 3 tests pass"), "{events:?}");
+    assert_eq!(goal_events(&events), [Some("all tests pass".into()), None]);
+    assert_eq!(
+        auto_prompts(&events),
+        ["Goal: all tests pass. Work until it is met."]
+    );
+    assert_eq!(model.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn a_goal_that_is_not_met_sends_the_agent_back_to_work() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("fixed one"),
+        verdict(false, "2 tests still fail"),
+        MockTurn::text("fixed the rest"),
+        verdict(true, "all pass"),
+    ]));
+    let events = run_goal(&model, vec![goal("all tests pass")]).await;
+    let autos = auto_prompts(&events);
+    assert_eq!(autos.len(), 2, "{autos:?}");
+    assert!(autos[1].starts_with("The goal is not met yet: 2 tests still fail"));
+    assert!(autos[1].contains("Goal: all tests pass") && autos[1].ends_with("Continue."));
+    assert!(has_notice(&events, "goal met: all pass"));
+    let requests = model.requests();
+    assert_eq!(requests.len(), 4);
+    let work = format!("{:?}", requests[2]);
+    assert!(work.contains("The goal is not met yet"), "{work}");
+    assert!(
+        !work.contains("Judge whether"),
+        "the check is in the conversation: {work}"
+    );
+    let judge = format!("{:?}", requests[3]);
+    assert!(judge.contains("Judge whether") && judge.contains("The goal is not met yet"));
+}
+
+#[tokio::test]
+async fn a_goal_that_is_never_met_stops_after_ten_turns_and_stays_set() {
+    let mut turns = vec![MockTurn::text("start")];
+    for n in 0..10 {
+        turns.push(verdict(false, "still failing"));
+        turns.push(MockTurn::text(format!("try {n}")));
+    }
+    turns.push(verdict(false, "still failing"));
+    let model = Arc::new(MockModel::from_turns(turns));
+    let events = run_goal(&model, vec![goal("never")]).await;
+    assert_eq!(
+        auto_prompts(&events).len(),
+        11,
+        "the first prompt and ten turns"
+    );
+    assert!(has_notice(
+        &events,
+        "goal not met after 10 turns: still failing"
+    ));
+    assert_eq!(goal_events(&events).last(), Some(&Some("never".to_owned())));
+    assert_eq!(model.requests().len(), 22);
+}
+
+#[tokio::test]
+async fn a_cancel_stops_the_loop_before_the_check_and_the_goal_stays() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("slow").with_delay(std::time::Duration::from_secs(30)),
+        verdict(true, "never asked"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(goal("done")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    svc.cancel.notify_one();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(events.iter().any(|e| matches!(e, UiEvent::Cancelled)));
+    assert_eq!(model.requests().len(), 1, "the check did not run");
+    assert_eq!(goal_events(&events).last(), Some(&Some("done".to_owned())));
+}
+
+#[tokio::test]
+async fn a_run_that_ends_with_an_error_does_not_lead_to_a_check() {
+    // The script has no turn left, so the run fails.
+    let model = Arc::new(MockModel::from_turns(Vec::<MockTurn>::new()));
+    let events = run_goal(&model, vec![goal("done")]).await;
+    assert!(
+        events.iter().any(|e| matches!(e, UiEvent::Error { .. })),
+        "{events:?}"
+    );
+    assert!(!has_notice(&events, "goal"), "{events:?}");
+}
+
+#[tokio::test]
+async fn a_verdict_that_does_not_parse_stops_the_loop_with_its_text() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("worked"),
+        MockTurn::text("yes, it is done"),
+    ]));
+    let events = run_goal(&model, vec![goal("done")]).await;
+    assert!(
+        has_notice(
+            &events,
+            "goal check failed: the verdict did not parse: yes, it is done"
+        ),
+        "{events:?}"
+    );
+    assert_eq!(auto_prompts(&events).len(), 1);
+}
+
+#[tokio::test]
+async fn a_prompt_of_the_user_in_the_queue_runs_before_the_check() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("first"),
+        MockTurn::text("answer to the user"),
+        verdict(true, "done"),
+    ]));
+    let events = run_goal(
+        &model,
+        vec![goal("done"), Command::Prompt("user says hi".into())],
+    )
+    .await;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 3, "{events:?}");
+    assert!(format!("{:?}", requests[1]).contains("user says hi"));
+    let judge = format!("{:?}", requests[2]);
+    assert!(judge.contains("Judge whether") && judge.contains("answer to the user"));
+    assert_eq!(auto_prompts(&events).len(), 1);
+}
+
+#[tokio::test]
+async fn clearing_the_goal_or_starting_a_session_removes_it() {
+    let slow = || MockTurn::text("slow").with_delay(std::time::Duration::from_secs(30));
+    for command in [Command::Goal(None), Command::NewSession] {
+        let model = Arc::new(MockModel::from_turns([slow(), MockTurn::text("plain")]));
+        let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+        svc.commands.send(goal("done")).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        svc.cancel.notify_one();
+        // The prompts that are queued at the cancel are dropped, so wait for it.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        svc.commands.send(command.clone()).unwrap();
+        svc.commands.send(Command::Prompt("next".into())).unwrap();
+        svc.commands.send(Command::Shutdown).unwrap();
+        let events = drain(&mut svc).await;
+        assert_eq!(goal_events(&events).last(), Some(&None), "{command:?}");
+        assert_eq!(
+            model.requests().len(),
+            2,
+            "no check after {command:?}: {events:?}"
+        );
+    }
+}

@@ -80,6 +80,8 @@ pub enum Item {
         children: Vec<Item>,
     },
     Notice(String),
+    /// A prompt that buu sent for the goal.
+    Goal(String),
     Error(String),
 }
 
@@ -100,6 +102,16 @@ pub enum KeyOutcome {
         key: String,
         value: String,
     },
+}
+
+/// The goal of `/goal` for the sidebar and for `/goal` with no argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoalView {
+    pub condition: String,
+    pub turns: usize,
+    pub limit: usize,
+    /// The reason of the last check.
+    pub reason: Option<String>,
 }
 
 /// Token counts of the session, for the sidebar.
@@ -176,6 +188,8 @@ pub struct App {
     pub catalog: Vec<ProviderModels>,
     /// The `/models` picker, when it is open.
     pub picker: Option<Overlay>,
+    /// The goal of `/goal`, as the last event of the agent told it.
+    pub goal: Option<GoalView>,
     /// The directories of command files.
     pub commands: Vec<(commands::CommandSource, PathBuf)>,
     /// The popup of file paths after `@`, and the paths behind it.
@@ -221,6 +235,7 @@ impl App {
             branch: None,
             catalog: Vec::new(),
             picker: None,
+            goal: None,
             commands: Vec::new(),
             complete: complete::State::default(),
             config: settings::ConfigState::default(),
@@ -248,6 +263,24 @@ impl App {
     }
 
     /// Records a prompt the user sent.
+    /// `/goal` with no argument: the goal, the turn count and the last reason.
+    pub fn show_goal(&mut self) {
+        let text = match &self.goal {
+            None => "no goal. /goal <condition> sets one".to_owned(),
+            Some(g) => {
+                let reason = g
+                    .reason
+                    .as_deref()
+                    .map_or(String::new(), |r| format!("\nlast check: {r}"));
+                format!(
+                    "goal: {} (turn {} of {}){reason}",
+                    g.condition, g.turns, g.limit
+                )
+            }
+        };
+        self.notice(text);
+    }
+
     pub fn push_user(&mut self, text: String) {
         self.push_item(Item::User(text));
         self.inflight += 1;
@@ -298,7 +331,7 @@ impl App {
         let from = self
             .items
             .iter()
-            .rposition(|it| matches!(it, Item::User(_)))
+            .rposition(|it| matches!(it, Item::User(_) | Item::Goal(_)))
             .unwrap_or(0);
         if stop(&mut self.items[from..], why) {
             self.touch(from);
@@ -404,6 +437,25 @@ impl App {
             UiEvent::Todos { items } => self.todos = items,
             UiEvent::Setting { key, value } => self.setting_applied(&key, &value),
             UiEvent::Lsp { servers } => self.lsp = servers,
+            UiEvent::Goal {
+                condition,
+                turns,
+                limit,
+                reason,
+            } => {
+                self.goal = condition.map(|condition| GoalView {
+                    condition,
+                    turns,
+                    limit,
+                    reason,
+                });
+            }
+            UiEvent::AutoPrompt { text } => {
+                self.push_item(Item::Goal(text));
+                self.inflight += 1;
+                self.run_started.get_or_insert_with(Instant::now);
+                self.scroll = 0;
+            }
             UiEvent::AgentSwitched { info } => self.agent_switched(info),
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
@@ -1084,6 +1136,11 @@ fn act(
             }
         }
         Action::Theme(name) => app.set_theme(name.as_deref()),
+        Action::Goal(goal) => match goal {
+            commands::GoalAction::Set(condition) => send(Command::Goal(Some(condition))),
+            commands::GoalAction::Clear => send(Command::Goal(None)),
+            commands::GoalAction::Show => app.show_goal(),
+        },
         Action::Export(path) => send(Command::Export(export_path(&app.session, path.as_deref()))),
         Action::Agent(None) => app.open_agents(),
         Action::Agent(Some(name)) => send(App::switch_agent(&name)),
@@ -1478,6 +1535,45 @@ mod tests {
         app.on_key(key(KeyCode::Home));
         app.on_key(key(KeyCode::Delete));
         assert_eq!(app.input, "");
+    }
+
+    #[test]
+    fn the_sidebar_shows_the_goal_and_the_count_and_an_auto_prompt_has_its_label() {
+        let mut app = App::new("m".into(), "s".into());
+        app.apply_event(UiEvent::Goal {
+            condition: Some("all tests pass".into()),
+            turns: 3,
+            limit: 10,
+            reason: Some("2 tests fail".into()),
+        });
+        app.apply_event(UiEvent::AutoPrompt {
+            text: "The goal is not met yet".into(),
+        });
+        assert_eq!(app.inflight, 1, "an automatic run counts as a run");
+        let shown = screen(&app, 120, 40);
+        for want in [
+            "Goal",
+            "all tests pass",
+            "turn 3 of 10",
+            "2 tests fail",
+            "goal › The goal is not met yet",
+        ] {
+            assert!(shown.contains(want), "{want}\n{shown}");
+        }
+        app.show_goal();
+        assert!(matches!(
+            app.items.last(),
+            Some(Item::Notice(n)) if n.contains("turn 3 of 10") && n.contains("last check: 2 tests fail")
+        ));
+        app.apply_event(UiEvent::Goal {
+            condition: None,
+            turns: 0,
+            limit: 10,
+            reason: None,
+        });
+        assert_eq!(app.goal, None);
+        app.show_goal();
+        assert!(matches!(app.items.last(), Some(Item::Notice(n)) if n.starts_with("no goal")));
     }
 
     #[test]

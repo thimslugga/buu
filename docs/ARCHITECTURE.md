@@ -128,7 +128,9 @@ Credentials come from the environment and are not part of the configuration.
     turns the stream of the SDK into `UiEvent`s. It also switches the model, and it
     starts, resumes, forks and compacts a session.
   - `Service` and `Command`: the driver on its own task. A front end sends commands
-    on a channel, reads events on another, and cancels with a `Notify`.
+    on a channel, reads events on another, and cancels with a `Notify`. The task also
+    holds the goal of `/goal`: after a run it asks `AgentDriver::judge` if the goal is met
+    and sends the automatic prompts.
   - `Loader` and `AgentInfo`: a front end gives the service a function that loads an
     agent profile again, and `Command::SwitchAgent` uses it.
   - `Approval` and `ApprovalRequest`: the request for a yes before a tool call.

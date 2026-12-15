@@ -3,7 +3,7 @@ id: "0011"
 title: "work until a goal is met"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-14"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -54,13 +54,17 @@ Non-goals:
 | `/goal`             | Shows the goal, the turn count and the last reason         |
 | `/goal clear`       | Removes the goal                                           |
 
-1. For an idle agent, `/goal <condition>` sends a first prompt:
-   `Goal: <condition>. Work until it is met.` During a run, the goal applies from the
-   end of that run.
+1. `/goal <condition>` sends a first prompt:
+   `Goal: <condition>. Work until it is met.` The service takes commands in order, so
+   a `/goal` typed during a run starts when that run and the prompts queued before it
+   have ended. The first prompt is an automatic prompt, shown with the label `goal`,
+   and it does not count as one of the ten turns.
 
 2. After a run that ends in the normal way, buu makes a check call. The model gets
-   the conversation and the condition, with no tools. It answers with a verdict and a
-   reason of one sentence.
+   the conversation and the condition. The request names the tools of the agent, as the
+   request of `/compact` does, because providers reject tool calls in the history when
+   it names none. The question tells the model not to call them. The reply is
+   a verdict and a reason of one sentence. A cancel during the check stops the loop.
 
 3. If the goal is met, buu shows `goal met: <reason>` and removes the goal.
 
@@ -80,8 +84,9 @@ Non-goals:
 
 7. A run that ends with an error stops the loop.
 
-8. If the user has a message in the queue, that message runs first. The check follows
-   after it.
+8. If the user has a prompt in the queue, that prompt runs first. The check follows
+   after it. Before each check the service moves the waiting commands from the channel
+   to its own queue to find out.
 
 9. If the verdict does not parse, buu stops the loop and shows what the model wrote.
 
@@ -91,7 +96,9 @@ In the UI:
 
 - An automatic prompt shows in the conversation with the label `goal`, not as a
   message of the user.
-- The sidebar has a section with the goal and the count, such as `turn 3 of 10`.
+- The sidebar has a section with the goal, the count, such as `turn 3 of 10`, and the
+  last reason. An automatic prompt counts as a run in the UI, so `UiEvent::AutoPrompt`
+  adds one to the runs in flight.
 - Approvals work as before. With approvals on, the loop waits at each approval prompt.
 
 The check is not part of the conversation. The automatic prompts are, and a resumed
@@ -99,7 +106,8 @@ session shows them.
 
 ### Design
 
-- `driver.rs` gets the check, next to `compact`:
+- `driver.rs` gets the check, next to `compact`. `summarize` and `judge` share one
+  private function, `complete`, that sends the request and reads the text:
 
   ```rust
   pub struct Verdict {
@@ -108,7 +116,7 @@ session shows them.
   }
 
   /// Asks the model if `condition` holds for the conversation so far.
-  pub async fn judge(&mut self, condition: &str) -> strands::Result<Verdict>;
+  pub async fn judge(&self, condition: &str) -> strands::Result<Verdict>;
   ```
 
   The request has the system prompt and the messages of the agent, as the request of
@@ -117,14 +125,17 @@ session shows them.
 - `parse_verdict` is a pure function. It accepts the JSON with or without a code fence
   around it, and rejects other text.
 
-- The service task in `service.rs` has the state `Goal { condition, turns, reason }`.
-  After a `Prompt` command that ended with `Done`, and with an empty queue, it calls
-  `judge` and acts on the verdict.
+- The service task in `service.rs` is now a `Worker` struct. It has the state
+  `Goal { condition, turns, reason }`. After a run that ended with `Done`, and with no
+  prompt of the user in the queue, it calls `judge` and acts on the verdict. A run
+  reports how it ended: `Done`, `Cancelled` or `Error`.
 
-- `Command` gets `Goal(Option<String>)`. `Some` sets the goal, and `None` removes it.
+- `Command` gets `Goal(Option<String>)`. `Some` sets the goal and starts the work, and
+  `None` removes it. A prompt of the user sets the count to zero.
 
-- `UiEvent` gets `Goal { condition, turns, limit, reason }` for the sidebar, and
-  `AutoPrompt { text }` for the conversation. The RPC and JSON output print both as
+- `UiEvent` gets `Goal { condition, turns, limit, reason }` for the sidebar, with
+  `condition` set to `None` when there is no goal, and `AutoPrompt { text }` for the
+  conversation. The RPC and JSON output print both as
   events, and those modes never send the command.
 
 - The limit is the constant `GOAL_MAX_TURNS = 10`.
@@ -156,10 +167,10 @@ Unit tests of `parse_verdict`:
 
 Tests of the service, with a scripted model:
 
-- The goal is met at the first check. The events have one `Goal` event with the reason
-  and no `AutoPrompt`.
-- The goal is not met, then met. The events have one `AutoPrompt` with the reason, and
-  the model ran two times.
+- The goal is met at the first check. The events have the notice with the reason and
+  one `AutoPrompt`, the first prompt.
+- The goal is not met, then met. The events have an `AutoPrompt` with the reason, and
+  the model ran two times for the work and two times for the check.
 - The goal is never met. The service stops after ten automatic turns, and the goal is
   still set.
 - A cancel during a run stops the loop, and the check does not run.

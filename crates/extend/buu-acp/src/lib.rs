@@ -497,6 +497,8 @@ fn on_event(sid: &str, session: &mut Session, ev: UiEvent) -> Vec<Value> {
         | UiEvent::Notice { .. }
         | UiEvent::Setting { .. }
         | UiEvent::Lsp { .. }
+        | UiEvent::Goal { .. }
+        | UiEvent::AutoPrompt { .. }
         | UiEvent::AgentSwitched { .. } => {
             return Vec::new();
         }

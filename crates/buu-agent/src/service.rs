@@ -54,6 +54,8 @@ pub enum Command {
     Export(std::path::PathBuf),
     /// Change a setting of the running agent. See `AgentDriver::set`.
     Set { key: String, value: String },
+    /// Set the goal and start the work, or remove the goal with `None`.
+    Goal(Option<String>),
     /// Flush and stop the task.
     Shutdown,
 }
@@ -80,99 +82,290 @@ pub fn spawn_with(driver: AgentDriver, loader: Loader) -> Service {
     start(driver, Some(loader))
 }
 
-fn start(mut driver: AgentDriver, loader: Option<Loader>) -> Service {
-    let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<Command>();
-    let (ev_tx, ev_rx) = mpsc::unbounded_channel::<UiEvent>();
+/// The most automatic turns that `/goal` takes after one prompt of the user.
+pub const GOAL_MAX_TURNS: usize = 10;
+
+/// The condition that the user set with `/goal`.
+struct Goal {
+    condition: String,
+    /// Automatic prompts since the last prompt of the user.
+    turns: usize,
+    reason: Option<String>,
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunEnd {
+    Done,
+    Cancelled,
+    Error,
+}
+
+/// The task that owns the driver and carries out the commands in order.
+struct Worker {
+    driver: AgentDriver,
+    loader: Option<Loader>,
+    commands: mpsc::UnboundedReceiver<Command>,
+    events: mpsc::UnboundedSender<UiEvent>,
+    cancel: Arc<Notify>,
+    /// Commands taken from the channel that wait for their turn.
+    pending: VecDeque<Command>,
+    goal: Option<Goal>,
+}
+
+fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
+    let (cmd_tx, commands) = mpsc::unbounded_channel::<Command>();
+    let (events, ev_rx) = mpsc::unbounded_channel::<UiEvent>();
     let cancel = driver.cancel_handle();
-    let task = tokio::spawn(async move {
-        let mut pending: VecDeque<Command> = VecDeque::new();
-        loop {
-            let cmd = match pending.pop_front() {
-                Some(c) => c,
-                None => match cmd_rx.recv().await {
-                    Some(c) => c,
-                    None => break,
-                },
-            };
-            let notice = |m: String| {
-                let _ = ev_tx.send(UiEvent::Notice { message: m });
-            };
-            match cmd {
-                Command::Prompt(p) => {
-                    let (inner_tx, mut inner_rx) = mpsc::unbounded_channel();
-                    let fwd = {
-                        let ev_tx = ev_tx.clone();
-                        tokio::spawn(async move {
-                            let mut cancelled = false;
-                            while let Some(e) = inner_rx.recv().await {
-                                cancelled |= matches!(e, UiEvent::Cancelled);
-                                let _ = ev_tx.send(e);
-                            }
-                            cancelled
-                        })
-                    };
-                    driver.run(&p, &inner_tx).await;
-                    drop(inner_tx);
-                    if fwd.await.unwrap_or(false) {
-                        // Cancel clears queued prompts, as in pi; other commands stay.
-                        while let Ok(c) = cmd_rx.try_recv() {
-                            pending.push_back(c);
-                        }
-                        pending.retain(|c| !matches!(c, Command::Prompt(_)));
-                    }
-                }
-                Command::SwitchModel(m) => match driver.switch_model(m.clone()).await {
-                    Ok(()) => notice(format!("model: {m}")),
-                    Err(e) => notice(format!("model switch failed: {e}")),
-                },
-                Command::NewSession => match driver.new_session().await {
-                    Ok(()) => notice(format!("session: {}", driver.session_id())),
-                    Err(e) => notice(format!("new session failed: {e}")),
-                },
-                Command::Export(path) => notice(export(&mut driver, &path).await),
-                Command::Compact => match driver.compact().await {
-                    Ok(report) => notice(report),
-                    Err(e) => notice(format!("compact failed: {e}")),
-                },
-                Command::Fork => match driver.fork().await {
-                    Ok(id) => notice(format!("session: {id}")),
-                    Err(e) => notice(format!("fork failed: {e}")),
-                },
-                Command::Resume(id) => match driver.resume(id.clone()).await {
-                    Ok(()) => notice(format!("session: {id}")),
-                    Err(e) => notice(format!("resume failed: {e}")),
-                },
-                Command::SwitchAgent(name) => {
-                    let result = match &loader {
-                        Some(load) => load(name.as_deref()),
-                        None => Err("this mode cannot switch the agent".to_owned()),
-                    };
-                    match result {
-                        Ok(Loaded { opts, info }) => match driver.replace_options(opts).await {
-                            Ok(()) => {
-                                let _ = ev_tx.send(UiEvent::AgentSwitched { info });
-                            }
-                            Err(e) => notice(format!("agent switch failed: {e}")),
-                        },
-                        Err(e) => notice(format!("agent switch failed: {e}")),
-                    }
-                }
-                Command::Set { key, value } => match driver.set(&key, &value).await {
-                    Ok(()) => {
-                        let _ = ev_tx.send(UiEvent::Setting { key, value });
-                    }
-                    Err(e) => notice(format!("{key}: change failed: {e}")),
-                },
-                Command::Shutdown => break,
-            }
-        }
-        let _ = driver.shutdown().await;
-    });
+    let worker = Worker {
+        driver,
+        loader,
+        commands,
+        events,
+        cancel: cancel.clone(),
+        pending: VecDeque::new(),
+        goal: None,
+    };
     Service {
         commands: cmd_tx,
         events: ev_rx,
         cancel,
-        task,
+        task: tokio::spawn(worker.run()),
+    }
+}
+
+impl Worker {
+    async fn run(mut self) {
+        loop {
+            let cmd = match self.pending.pop_front() {
+                Some(c) => c,
+                None => match self.commands.recv().await {
+                    Some(c) => c,
+                    None => break,
+                },
+            };
+            if cmd == Command::Shutdown {
+                break;
+            }
+            self.handle(cmd).await;
+        }
+        let _ = self.driver.shutdown().await;
+    }
+
+    fn send(&self, event: UiEvent) {
+        let _ = self.events.send(event);
+    }
+
+    fn notice(&self, message: String) {
+        self.send(UiEvent::Notice { message });
+    }
+
+    async fn handle(&mut self, cmd: Command) {
+        match cmd {
+            Command::Prompt(p) => {
+                if let Some(goal) = self.goal.as_mut() {
+                    // A prompt of the user starts the count again.
+                    goal.turns = 0;
+                    self.send_goal();
+                }
+                if self.run_prompt(&p).await == RunEnd::Done {
+                    self.pursue_goal().await;
+                }
+            }
+            Command::Goal(condition) => self.set_goal(condition).await,
+            Command::SwitchModel(m) => match self.driver.switch_model(m.clone()).await {
+                Ok(()) => self.notice(format!("model: {m}")),
+                Err(e) => self.notice(format!("model switch failed: {e}")),
+            },
+            Command::NewSession => match self.driver.new_session().await {
+                Ok(()) => {
+                    self.clear_goal();
+                    self.notice(format!("session: {}", self.driver.session_id()));
+                }
+                Err(e) => self.notice(format!("new session failed: {e}")),
+            },
+            Command::Export(path) => {
+                let text = export(&mut self.driver, &path).await;
+                self.notice(text);
+            }
+            Command::Compact => match self.driver.compact().await {
+                Ok(report) => self.notice(report),
+                Err(e) => self.notice(format!("compact failed: {e}")),
+            },
+            Command::Fork => match self.driver.fork().await {
+                Ok(id) => self.notice(format!("session: {id}")),
+                Err(e) => self.notice(format!("fork failed: {e}")),
+            },
+            Command::Resume(id) => match self.driver.resume(id.clone()).await {
+                Ok(()) => {
+                    self.clear_goal();
+                    self.notice(format!("session: {id}"));
+                }
+                Err(e) => self.notice(format!("resume failed: {e}")),
+            },
+            Command::SwitchAgent(name) => self.switch_agent(name).await,
+            Command::Set { key, value } => match self.driver.set(&key, &value).await {
+                Ok(()) => self.send(UiEvent::Setting { key, value }),
+                Err(e) => self.notice(format!("{key}: change failed: {e}")),
+            },
+            Command::Shutdown => {}
+        }
+    }
+
+    async fn switch_agent(&mut self, name: Option<String>) {
+        let result = match &self.loader {
+            Some(load) => load(name.as_deref()),
+            None => Err("this mode cannot switch the agent".to_owned()),
+        };
+        match result {
+            Ok(Loaded { opts, info }) => match self.driver.replace_options(opts).await {
+                Ok(()) => self.send(UiEvent::AgentSwitched { info }),
+                Err(e) => self.notice(format!("agent switch failed: {e}")),
+            },
+            Err(e) => self.notice(format!("agent switch failed: {e}")),
+        }
+    }
+
+    /// Runs one prompt and forwards its events. A cancel drops the queued prompts, as
+    /// in pi, and other commands stay.
+    async fn run_prompt(&mut self, prompt: &str) -> RunEnd {
+        let (inner_tx, mut inner_rx) = mpsc::unbounded_channel();
+        let forward = {
+            let events = self.events.clone();
+            tokio::spawn(async move {
+                let mut end = RunEnd::Done;
+                while let Some(e) = inner_rx.recv().await {
+                    match e {
+                        UiEvent::Cancelled => end = RunEnd::Cancelled,
+                        UiEvent::Error { .. } => end = RunEnd::Error,
+                        _ => {}
+                    }
+                    let _ = events.send(e);
+                }
+                end
+            })
+        };
+        self.driver.run(prompt, &inner_tx).await;
+        drop(inner_tx);
+        let end = forward.await.unwrap_or(RunEnd::Error);
+        if end == RunEnd::Cancelled {
+            self.take_queued();
+            self.pending.retain(|c| !matches!(c, Command::Prompt(_)));
+        }
+        end
+    }
+
+    /// Moves the commands that wait in the channel to `pending`.
+    fn take_queued(&mut self) {
+        while let Ok(c) = self.commands.try_recv() {
+            self.pending.push_back(c);
+        }
+    }
+
+    fn send_goal(&self) {
+        self.send(match &self.goal {
+            Some(g) => UiEvent::Goal {
+                condition: Some(g.condition.clone()),
+                turns: g.turns,
+                limit: GOAL_MAX_TURNS,
+                reason: g.reason.clone(),
+            },
+            None => UiEvent::Goal {
+                condition: None,
+                turns: 0,
+                limit: GOAL_MAX_TURNS,
+                reason: None,
+            },
+        });
+    }
+
+    fn clear_goal(&mut self) {
+        if self.goal.take().is_some() {
+            self.send_goal();
+        }
+    }
+
+    /// `Goal(Some(condition))` sets the goal and starts the work. `Goal(None)` removes it.
+    async fn set_goal(&mut self, condition: Option<String>) {
+        let Some(condition) = condition else {
+            self.clear_goal();
+            return;
+        };
+        let text = format!("Goal: {condition}. Work until it is met.");
+        self.goal = Some(Goal {
+            condition,
+            turns: 0,
+            reason: None,
+        });
+        self.send_goal();
+        self.send(UiEvent::AutoPrompt { text: text.clone() });
+        if self.run_prompt(&text).await == RunEnd::Done {
+            self.pursue_goal().await;
+        }
+    }
+
+    /// After a run: asks if the goal is met, and sends the agent back to work when it is
+    /// not, up to the limit. A prompt of the user in the queue goes first.
+    async fn pursue_goal(&mut self) {
+        loop {
+            self.take_queued();
+            if self.goal.is_none() || self.pending.iter().any(|c| matches!(c, Command::Prompt(_))) {
+                return;
+            }
+            let Some(verdict) = self.judge().await else {
+                return;
+            };
+            let Some(goal) = self.goal.as_mut() else {
+                return;
+            };
+            if verdict.met {
+                let reason = verdict.reason;
+                self.goal = None;
+                self.send_goal();
+                self.notice(format!("goal met: {reason}"));
+                return;
+            }
+            goal.reason = Some(verdict.reason.clone());
+            if goal.turns >= GOAL_MAX_TURNS {
+                self.send_goal();
+                self.notice(format!(
+                    "goal not met after {GOAL_MAX_TURNS} turns: {}",
+                    verdict.reason
+                ));
+                return;
+            }
+            goal.turns += 1;
+            let text = format!(
+                "The goal is not met yet: {}\nGoal: {}\nContinue.",
+                verdict.reason, goal.condition
+            );
+            self.send_goal();
+            self.send(UiEvent::AutoPrompt { text: text.clone() });
+            if self.run_prompt(&text).await != RunEnd::Done {
+                return;
+            }
+        }
+    }
+
+    /// The verdict on the goal. `None` after a notice when the check cannot go on.
+    async fn judge(&mut self) -> Option<crate::driver::Verdict> {
+        let condition = self.goal.as_ref()?.condition.clone();
+        // A cancel that came while the agent was idle must not stop this check.
+        let _ = futures::FutureExt::now_or_never(self.cancel.notified());
+        let answer = tokio::select! {
+            () = self.cancel.notified() => {
+                self.notice("goal check cancelled".to_owned());
+                return None;
+            }
+            answer = self.driver.judge(&condition) => answer,
+        };
+        match answer {
+            Ok(verdict) => Some(verdict),
+            Err(e) => {
+                self.notice(format!("goal check failed: {e}"));
+                None
+            }
+        }
     }
 }
 

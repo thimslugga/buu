@@ -407,6 +407,20 @@ pub fn block_rows(items: &[Item], prev: Option<&Item>, cx: &Ctx) -> Vec<Line<'st
                 ));
             }
         }
+        Item::Goal(text) => {
+            let style = Style::new().fg(t.dim).add_modifier(Modifier::BOLD);
+            let mark = [Span::styled("goal › ", style)];
+            let cont = [Span::styled("       ", style)];
+            for (i, line) in text.split('\n').enumerate() {
+                let prefix = if i == 0 { &mark } else { &cont };
+                out.extend(wrap_words(
+                    &[Span::styled(line.to_owned(), style)],
+                    cx.width,
+                    prefix,
+                    &cont,
+                ));
+            }
+        }
         Item::Assistant(text) => out.extend(markdown::render(text.trim_end(), cx.width, t)),
         Item::Tool { .. } => out.extend(tool_rows(items, cx)),
         Item::Notice(text) => {

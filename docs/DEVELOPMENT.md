@@ -87,35 +87,35 @@ and `buu-acp` have `strands` as a dev-dependency, because their tests use the sc
 model. `crates/core/` is for crates with no Strands types, and `crates/extend/` is for
 optional front ends.
 
-| Crate        | Module            | Role                                                                                 |
-| ------------ | ----------------- | ------------------------------------------------------------------------------------ |
-| `buu-cli`    | `main.rs`         | Program entry. Builds the driver, then starts the chosen front end                   |
-| `buu-cli`    | `cli.rs`          | Command-line options and mode selection                                              |
-| `buu-cli`    | `modes.rs`        | Print, JSON and RPC front ends                                                       |
-| `buu-acp`    | `lib.rs`          | ACP front end for editors: JSON-RPC over stdin and stdout                            |
-| `buu-tui`    | `lib.rs`          | The interactive terminal UI: state, keys, layout and the event loop                  |
-| `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num` |
-| `buu-tui`    | `commands.rs`     | Slash commands, prompt templates and their front matter                              |
-| `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`            |
-| `buu-tui`    | `complete.rs`     | The list of project paths, its ranking, and the popup that `@` opens                 |
-| `buu-tui`    | `agents.rs`       | The `/agent` list, and what the UI takes from a switched profile                     |
-| `buu-tui`    | `settings.rs`     | The `/config` list, and the changes that it and `/config KEY VALUE` make             |
-| `buu-agent`  | `driver.rs`       | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s            |
-| `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                            |
-| `buu-agent`  | `service.rs`      | Runs the driver on its own task: prompt queue, cancel, and model and session changes |
-| `buu-agent`  | `export.rs`       | Turns a conversation into a Markdown file, and writes it to a new path               |
-| `buu-agent`  | `models.rs`       | Builds the model list of `/models` from a built-in table and a live lookup           |
-| `buu-agent`  | `extension.rs`    | The `Extension` trait for compiled-in tools and plugins                              |
-| `buu-agent`  | `protect.rs`      | The path-protection plugin                                                           |
-| `buu-agent`  | `sandbox.rs`      | Wraps `shell` commands in bubblewrap                                                 |
-| `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                          |
-| `buu-lsp`    | `client.rs`       | The client: handshake, file text, diagnostics, shutdown                              |
-| `buu-lsp`    | `frame.rs`        | The `Content-Length` framing of the messages                                         |
-| `buu-agent`  | `lsp.rs`          | The extension: the hook after `write` and `edit`, and the `lsp_diagnostics` tool     |
-| `buu-config` | `config.rs`       | `config.toml`, agent profiles and the XDG paths                                      |
-| `buu-config` | `instructions.rs` | `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`     |
-| `buu-config` | `settings.rs`     | The table of config keys, where each value comes from, and saving a key to the file  |
-| `buu-config` | `sessions.rs`     | Listing saved sessions and their forks                                               |
+| Crate        | Module            | Role                                                                                                |
+| ------------ | ----------------- | --------------------------------------------------------------------------------------------------- |
+| `buu-cli`    | `main.rs`         | Program entry. Builds the driver, then starts the chosen front end                                  |
+| `buu-cli`    | `cli.rs`          | Command-line options and mode selection                                                             |
+| `buu-cli`    | `modes.rs`        | Print, JSON and RPC front ends                                                                      |
+| `buu-acp`    | `lib.rs`          | ACP front end for editors: JSON-RPC over stdin and stdout                                           |
+| `buu-tui`    | `lib.rs`          | The interactive terminal UI: state, keys, layout and the event loop                                 |
+| `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num`                |
+| `buu-tui`    | `commands.rs`     | Slash commands, prompt templates and their front matter                                             |
+| `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`                           |
+| `buu-tui`    | `complete.rs`     | The list of project paths, its ranking, and the popup that `@` opens                                |
+| `buu-tui`    | `agents.rs`       | The `/agent` list, and what the UI takes from a switched profile                                    |
+| `buu-tui`    | `settings.rs`     | The `/config` list, and the changes that it and `/config KEY VALUE` make                            |
+| `buu-agent`  | `driver.rs`       | `AgentDriver`: builds the harness agent, turns its stream into `UiEvent`s                           |
+| `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                                           |
+| `buu-agent`  | `service.rs`      | Runs the driver on its own task: prompt queue, cancel, the goal loop, and model and session changes |
+| `buu-agent`  | `export.rs`       | Turns a conversation into a Markdown file, and writes it to a new path                              |
+| `buu-agent`  | `models.rs`       | Builds the model list of `/models` from a built-in table and a live lookup                          |
+| `buu-agent`  | `extension.rs`    | The `Extension` trait for compiled-in tools and plugins                                             |
+| `buu-agent`  | `protect.rs`      | The path-protection plugin                                                                          |
+| `buu-agent`  | `sandbox.rs`      | Wraps `shell` commands in bubblewrap                                                                |
+| `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                                         |
+| `buu-lsp`    | `client.rs`       | The client: handshake, file text, diagnostics, shutdown                                             |
+| `buu-lsp`    | `frame.rs`        | The `Content-Length` framing of the messages                                                        |
+| `buu-agent`  | `lsp.rs`          | The extension: the hook after `write` and `edit`, and the `lsp_diagnostics` tool                    |
+| `buu-config` | `config.rs`       | `config.toml`, agent profiles and the XDG paths                                                     |
+| `buu-config` | `instructions.rs` | `AGENTS.md` files from above, `AGENTS.local.md` files and the user's `AGENTS.md`                    |
+| `buu-config` | `settings.rs`     | The table of config keys, where each value comes from, and saving a key to the file                 |
+| `buu-config` | `sessions.rs`     | Listing saved sessions and their forks                                                              |
 
 ## Proposals and decisions
 

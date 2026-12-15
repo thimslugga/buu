@@ -28,6 +28,15 @@ pub struct CommandInfo {
     pub source: CommandSource,
 }
 
+/// What `/goal` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoalAction {
+    /// Show the goal, the turn count and the last reason.
+    Show,
+    Clear,
+    Set(String),
+}
+
 /// The directories that hold command files, the first with the highest priority.
 pub type CommandDirs = [(CommandSource, PathBuf)];
 
@@ -50,6 +59,8 @@ pub enum Action {
     Theme(Option<String>),
     /// Show or hide the sidebar.
     Sidebar,
+    /// Set, show or remove the goal.
+    Goal(GoalAction),
     /// Write the conversation to a Markdown file. `None` is the default name.
     Export(Option<String>),
     /// Open the list of agent profiles, or switch to one. `off` is no profile.
@@ -75,6 +86,11 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("fork", "", "branch this session and continue on the copy"),
     ("resume", "<id>", "switch to a saved session"),
     ("sessions", "", "list saved sessions"),
+    (
+        "goal",
+        "[condition|clear]",
+        "work until a condition is met, or show or remove the goal",
+    ),
     (
         "export",
         "[path]",
@@ -262,6 +278,9 @@ pub fn parse(line: &str, dirs: &CommandDirs) -> Action {
         "models" => Action::Models,
         "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
+        "goal" if args.is_empty() => Action::Goal(GoalAction::Show),
+        "goal" if args == "clear" => Action::Goal(GoalAction::Clear),
+        "goal" => Action::Goal(GoalAction::Set(args.to_owned())),
         "export" if args.is_empty() => Action::Export(None),
         "export" => Action::Export(Some(args.to_owned())),
         "agent" if args.is_empty() => Action::Agent(None),
@@ -308,6 +327,16 @@ pub fn expand(template: &str, args: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_shows_sets_or_clears() {
+        assert_eq!(parse("/goal", &[]), Action::Goal(GoalAction::Show));
+        assert_eq!(parse("/goal clear", &[]), Action::Goal(GoalAction::Clear));
+        assert_eq!(
+            parse("/goal all tests pass", &[]),
+            Action::Goal(GoalAction::Set("all tests pass".into()))
+        );
+    }
 
     #[test]
     fn export_takes_an_optional_path() {

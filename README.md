@@ -162,6 +162,17 @@ start, and the notice says so.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or
 `--list-sessions --tree`) shows forks nested under their parents.
+`/goal <condition>` sets a goal for the session, such as `all tests in buu-tui pass`, and
+starts the work. After each run, buu asks the model if the goal is met. If it is not, buu
+sends the agent back to work with the reason, up to 10 automatic turns after a prompt of
+yours. A prompt that you type goes first and starts the count again. Esc cancels the loop,
+and the goal stays. `/goal` shows the goal, the turn count and the last reason, and
+`/goal clear` removes it. `/new` and `/resume` also remove it, and a goal is not saved
+with the session. The sidebar shows the goal, and the conversation labels each automatic
+prompt `goal`. Each check is one more call to the main model, and with `--yolo` the loop
+runs tools with nobody to approve them, so set a goal that a command can prove, such as a
+passing test.
+
 `/export` writes the conversation to `buu-<session id>.md` in the working directory, and
 `/export <path>` writes to a path. The file has the prompts, the answers and the tool
 calls, and the output of the calls that failed. It has no diffs. buu does not overwrite

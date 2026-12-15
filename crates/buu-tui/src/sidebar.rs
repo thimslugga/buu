@@ -39,6 +39,27 @@ fn spread(left: Span<'static>, right: Span<'static>, w: usize) -> Line<'static> 
     Line::from(vec![left, Span::raw(" ".repeat(gap)), right])
 }
 
+/// The goal of `/goal`: its condition and the turn count. Nothing without a goal.
+fn goal_rows(app: &App, w: usize, t: &Theme) -> Vec<Line<'static>> {
+    let Some(goal) = &app.goal else {
+        return Vec::new();
+    };
+    let title = Style::new().fg(t.accent).add_modifier(Modifier::BOLD);
+    let mut rows = vec![
+        Line::default(),
+        Line::styled("Goal", title),
+        Line::styled(clip(&goal.condition, w), Style::new().fg(t.text)),
+        Line::styled(
+            clip(&format!("turn {} of {}", goal.turns, goal.limit), w),
+            Style::new().fg(t.dim),
+        ),
+    ];
+    if let Some(reason) = &goal.reason {
+        rows.push(Line::styled(clip(reason, w), Style::new().fg(t.dim)));
+    }
+    rows
+}
+
 /// A bar `w` columns wide, filled to `fraction`.
 fn bar(fraction: f64, w: usize, t: &Theme) -> Line<'static> {
     let filled = num::round(fraction.clamp(0.0, 1.0) * num::float(w)).min(w);
@@ -303,6 +324,7 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
         Line::default(),
     ];
     rows.extend(stats_rows(&app.stats, w, t));
+    rows.extend(goal_rows(app, w, t));
 
     // The lists share the rows that are left, above the hint on the last row.
     let lists: Vec<(&str, &[String])> = [
