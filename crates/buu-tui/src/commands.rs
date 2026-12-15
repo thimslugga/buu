@@ -59,6 +59,8 @@ pub enum Action {
     Theme(Option<String>),
     /// Show or hide the sidebar.
     Sidebar,
+    /// A note for the running agent, or a prompt when the agent is idle.
+    Note(String),
     /// Set, show or remove the goal.
     Goal(GoalAction),
     /// Write the conversation to a Markdown file. `None` is the default name.
@@ -86,6 +88,11 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("fork", "", "branch this session and continue on the copy"),
     ("resume", "<id>", "switch to a saved session"),
     ("sessions", "", "list saved sessions"),
+    (
+        "btw",
+        "<note>",
+        "tell the running agent something, which it reads at its next model call",
+    ),
     (
         "goal",
         "[condition|clear]",
@@ -278,6 +285,8 @@ pub fn parse(line: &str, dirs: &CommandDirs) -> Action {
         "models" => Action::Models,
         "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
+        "btw" if args.is_empty() => Action::Message("usage: /btw <note>".into()),
+        "btw" => Action::Note(args.to_owned()),
         "goal" if args.is_empty() => Action::Goal(GoalAction::Show),
         "goal" if args == "clear" => Action::Goal(GoalAction::Clear),
         "goal" => Action::Goal(GoalAction::Set(args.to_owned())),
@@ -327,6 +336,18 @@ pub fn expand(template: &str, args: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn btw_takes_a_note() {
+        assert_eq!(
+            parse("/btw use staging", &[]),
+            Action::Note("use staging".into())
+        );
+        assert_eq!(
+            parse("/btw", &[]),
+            Action::Message("usage: /btw <note>".into())
+        );
+    }
 
     #[test]
     fn goal_shows_sets_or_clears() {

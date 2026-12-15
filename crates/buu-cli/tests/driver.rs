@@ -1154,7 +1154,7 @@ fn auto_prompts(events: &[UiEvent]) -> Vec<&str> {
     events
         .iter()
         .filter_map(|e| match e {
-            UiEvent::AutoPrompt { text } => Some(text.as_str()),
+            UiEvent::AutoPrompt { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect()
@@ -1332,4 +1332,152 @@ async fn clearing_the_goal_or_starting_a_session_removes_it() {
             "no check after {command:?}: {events:?}"
         );
     }
+}
+
+fn notes_of(events: &[UiEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::NoteDelivered { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A run with one slow tool call, and the model calls that the scripted model got.
+async fn slow_tool_run(
+    notes_during: &[&str],
+    after_run: &[&str],
+) -> (Arc<MockModel>, Vec<UiEvent>) {
+    let model = Arc::new(MockModel::from_turns([
+        tool_turn("t1", "shell", json!({"command": "sleep 1"})),
+        MockTurn::text("done"),
+        MockTurn::text("handled the late note"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::Prompt("work".into())).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    for note in notes_during {
+        svc.notes.push((*note).to_owned());
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    for note in after_run {
+        svc.notes.push((*note).to_owned());
+    }
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    (model, events)
+}
+
+#[tokio::test]
+async fn a_note_during_a_tool_call_is_in_the_next_model_call() {
+    let (model, events) = slow_tool_run(&["use staging", "and be quick"], &[]).await;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2, "{events:?}");
+    let first = format!("{:?}", requests[0]);
+    assert!(!first.contains("<user_note>"), "{first}");
+    let second = format!("{:?}", requests[1]);
+    assert!(
+        second.contains("<user_note>\\nuse staging\\n</user_note>"),
+        "{second}"
+    );
+    assert!(
+        second.contains("and be quick"),
+        "both notes arrive in one call"
+    );
+    assert_eq!(notes_of(&events), ["use staging", "and be quick"]);
+}
+
+#[tokio::test]
+async fn a_note_stays_in_the_input_of_the_later_model_calls() {
+    let model = Arc::new(MockModel::from_turns([
+        tool_turn("t1", "shell", json!({"command": "sleep 1"})),
+        tool_turn("t2", "shell", json!({"command": "echo again"})),
+        MockTurn::text("done"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::Prompt("work".into())).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.notes.push("keep to staging".into());
+    svc.commands.send(Command::Shutdown).unwrap();
+    drain(&mut svc).await;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 3);
+    for (n, request) in requests.iter().enumerate().skip(1) {
+        let text = format!("{request:?}");
+        assert!(
+            text.contains("<user_note>\\nkeep to staging"),
+            "call {n}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_note_that_comes_after_the_last_model_call_becomes_a_prompt() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("done").with_delay(std::time::Duration::from_millis(800)),
+        MockTurn::text("handled the late note"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::Prompt("work".into())).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.notes.push("one more thing".into());
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2, "{events:?}");
+    assert!(format!("{:?}", requests[1]).contains("one more thing"));
+    assert_eq!(notes_of(&events), ["one more thing"]);
+    assert!(events.iter().any(|e| matches!(
+        e, UiEvent::AutoPrompt { label, text } if label == "btw" && text == "one more thing"
+    )));
+}
+
+#[tokio::test]
+async fn a_cancel_drops_the_waiting_notes_and_says_so() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("slow").with_delay(std::time::Duration::from_secs(30)),
+        MockTurn::text("never"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::Prompt("work".into())).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.notes.push("too late".into());
+    svc.cancel.notify_one();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(has_notice(&events, "dropped 1 waiting note"), "{events:?}");
+    assert_eq!(model.requests().len(), 1);
+    assert_eq!(notes_of(&events), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_delivered_note_is_in_the_saved_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = |model: &Arc<MockModel>| DriverOptions {
+        sessions: true,
+        session_dir: Some(dir.path().to_path_buf()),
+        session_id: Some("s1".into()),
+        ..opts(model)
+    };
+    let model = Arc::new(MockModel::from_turns([
+        tool_turn("t1", "shell", json!({"command": "sleep 1"})),
+        MockTurn::text("done"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(start(&model)).await.unwrap());
+    svc.commands.send(Command::Prompt("work".into())).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.notes.push("remember this".into());
+    svc.commands.send(Command::Shutdown).unwrap();
+    drain(&mut svc).await;
+
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("later")]));
+    let mut driver = AgentDriver::new(start(&model)).await.unwrap();
+    let history = driver.history().await.unwrap();
+    let saved = format!("{history:?}");
+    assert!(
+        saved.contains("<user_note>") && saved.contains("remember this"),
+        "{saved}"
+    );
+    driver.shutdown().await.unwrap();
 }

@@ -97,3 +97,21 @@ Ran `buu` (quickstart with `anthropic/claude-opus-5-5`) with `ANTHROPIC_API_KEY`
 loaded from `~/.config/buu/env`. It streamed a reply and called the `shell` tool
 successfully. Phase 0 exit check met. Creates `.agent/` in the working directory
 (sessions, memory). Keep it out of git.
+
+## Injected blocks and context
+
+Read from `strands` 0.1.0 for `/btw`, and checked with a scripted model.
+
+- `ContextInjector` writes at most one `InjectedBlock` into a user message. Its render
+  callback runs once for each user message, and the block stays in the conversation and
+  the session.
+- The block does not stay in the input of later model calls. A model with
+  `temporaryMessages: true`, such as `claude-opus-5-5`, reads the block as a system
+  message until the next user message, and a tool result is a user message. Any other
+  model gets only the injected text of the latest user message. In both cases the block
+  reaches one model call.
+- A `BeforeModelCallEvent` hook can push a normal `Text` block into the latest user
+  message with `event.agent_mut().messages_mut()`. The block reaches the request of that
+  call and of each call after it, and the session saves it. buu uses this for `/btw`.
+- A plugin's `init_agent` runs for each agent, helper agents included. The first call is
+  the main agent.

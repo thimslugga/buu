@@ -8,6 +8,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::driver::{AgentDriver, DriverOptions, UiEvent};
+use crate::notes::Notes;
 
 /// What a front end shows about an agent profile that was just applied.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -68,6 +69,9 @@ pub struct Service {
     pub events: mpsc::UnboundedReceiver<UiEvent>,
     /// Cancels the current run and drops queued prompts.
     pub cancel: Arc<Notify>,
+    /// Notes for the running agent. Push to it during a run: a note reaches the agent at
+    /// its next model call.
+    pub notes: Notes,
     /// Finishes after `Command::Shutdown`.
     pub task: JoinHandle<()>,
 }
@@ -117,6 +121,7 @@ fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
     let (cmd_tx, commands) = mpsc::unbounded_channel::<Command>();
     let (events, ev_rx) = mpsc::unbounded_channel::<UiEvent>();
     let cancel = driver.cancel_handle();
+    let notes = driver.notes();
     let worker = Worker {
         driver,
         loader,
@@ -130,6 +135,7 @@ fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
         commands: cmd_tx,
         events: ev_rx,
         cancel,
+        notes,
         task: tokio::spawn(worker.run()),
     }
 }
@@ -252,7 +258,32 @@ impl Worker {
             self.take_queued();
             self.pending.retain(|c| !matches!(c, Command::Prompt(_)));
         }
+        self.settle_notes(end);
         end
+    }
+
+    /// After a run: a note that came too late for a model call becomes a prompt of its own
+    /// at the front of the queue. A cancel drops the waiting notes.
+    fn settle_notes(&mut self, end: RunEnd) {
+        let waiting = self.driver.notes().drain();
+        if waiting.is_empty() {
+            return;
+        }
+        if end == RunEnd::Cancelled {
+            let n = waiting.len();
+            let what = if n == 1 { "note" } else { "notes" };
+            self.notice(format!("dropped {n} waiting {what}"));
+            return;
+        }
+        for note in &waiting {
+            self.send(UiEvent::NoteDelivered { text: note.clone() });
+        }
+        let text = waiting.join("\n\n");
+        self.send(UiEvent::AutoPrompt {
+            label: "btw".into(),
+            text: text.clone(),
+        });
+        self.pending.push_front(Command::Prompt(text));
     }
 
     /// Moves the commands that wait in the channel to `pending`.
@@ -298,7 +329,10 @@ impl Worker {
             reason: None,
         });
         self.send_goal();
-        self.send(UiEvent::AutoPrompt { text: text.clone() });
+        self.send(UiEvent::AutoPrompt {
+            label: "goal".into(),
+            text: text.clone(),
+        });
         if self.run_prompt(&text).await == RunEnd::Done {
             self.pursue_goal().await;
         }
@@ -340,7 +374,10 @@ impl Worker {
                 verdict.reason, goal.condition
             );
             self.send_goal();
-            self.send(UiEvent::AutoPrompt { text: text.clone() });
+            self.send(UiEvent::AutoPrompt {
+                label: "goal".into(),
+                text: text.clone(),
+            });
             if self.run_prompt(&text).await != RunEnd::Done {
                 return;
             }

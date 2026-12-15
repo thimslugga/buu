@@ -162,6 +162,14 @@ start, and the notice says so.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or
 `--list-sessions --tree`) shows forks nested under their parents.
+`/btw <note>` during a run gives the agent a note without stopping the run. The note
+goes to the agent at its next model call, as a `user_note` block in the latest user
+message. The model reads it in each call after that too, and the saved conversation
+has it. A tool call in progress finishes first. The conversation shows the note with the
+state `waiting`, then `delivered`. A note that comes after the last model call of a run
+starts a new run as a prompt. Esc drops the waiting notes. With an idle agent, `/btw` is
+a normal prompt. A helper agent does not get the note.
+
 `/goal <condition>` sets a goal for the session, such as `all tests in buu-tui pass`, and
 starts the work. After each run, buu asks the model if the goal is met. If it is not, buu
 sends the agent back to work with the reason, up to 10 automatic turns after a prompt of

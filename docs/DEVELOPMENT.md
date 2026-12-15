@@ -104,6 +104,7 @@ optional front ends.
 | `buu-agent`  | `exit.rs`         | The exit codes that the front ends return                                                           |
 | `buu-agent`  | `service.rs`      | Runs the driver on its own task: prompt queue, cancel, the goal loop, and model and session changes |
 | `buu-agent`  | `export.rs`       | Turns a conversation into a Markdown file, and writes it to a new path                              |
+| `buu-agent`  | `notes.rs`        | The queue of `/btw` notes and the hook that puts them into a model call                             |
 | `buu-agent`  | `models.rs`       | Builds the model list of `/models` from a built-in table and a live lookup                          |
 | `buu-agent`  | `extension.rs`    | The `Extension` trait for compiled-in tools and plugins                                             |
 | `buu-agent`  | `protect.rs`      | The path-protection plugin                                                                          |

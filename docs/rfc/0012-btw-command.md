@@ -3,7 +3,7 @@ id: "0012"
 title: "send a note to the agent during a run"
 status: draft
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-14"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
@@ -19,8 +19,9 @@ tags: ["driver", "tui"]
 Add a `/btw` command to the interactive UI. `/btw <note>` during a run gives the note
 to the agent at its next model call, and the run goes on. The user can correct or add to the work and does not have to cancel.
 
-The change uses the `ContextInjector` plugin of Strands. It adds a small queue to
-`buu-agent` and one handle to the service.
+The change adds a small queue and a hook to `buu-agent` and one handle to the service. It
+does not use the `ContextInjector` plugin of Strands: that plugin shows a block to one
+model call only, as `docs/findings.md` explains.
 
 ## Context and problem statement
 
@@ -52,8 +53,10 @@ Non-goals:
 1. During a run, `/btw <note>` puts the note in a queue. The conversation shows it at
    once with the label `btw` and the state `waiting`.
 
-2. Before the next model call of the main agent, buu adds the queued notes to the
-   input of the call, in order. The state changes to `delivered`.
+2. Before the next model call of the main agent, a hook adds the queued notes to the
+   latest user message as normal text blocks, in order. The model reads them in that
+   call and in each call after it, and the saved conversation has them. The state
+   changes to `delivered`.
 
 3. The model gets a note in this form:
 
@@ -64,8 +67,8 @@ Non-goals:
    ```
 
 4. If the run ends and a note still waits, buu sends the waiting notes as a normal
-   prompt at once. This happens for a note that the user typed during the last model
-   call.
+   prompt at once, shown with the label `btw`. This happens for a note that the user
+   typed during the last model call. The prompt goes before any other queued prompt.
 
 5. For an idle agent, `/btw <note>` is the same as a prompt with the note.
 
@@ -94,12 +97,12 @@ that point on.``
   }
   ```
 
-- `build_agent` adds a `ContextInjector` plugin with the trigger
-  `InjectionTrigger::EveryTurn`. Its render callback drains the queue. For an empty
-  queue it returns `None`, and for notes it returns the `user_note` blocks.
+- `build_agent` adds a `NotesPlugin`. For the main agent only, the first agent that the
+  plugin sets up, it adds a `BeforeModelCallEvent` hook. The hook drains the queue and
+  pushes one `user_note` text block for each note into the latest user message. For an
+  empty queue it does nothing. A note waits for the next call when the last message is not a user message.
 
-- Strands writes the text into the latest user message and saves it in the
-  conversation and the session.
+- The message is part of the conversation, so Strands saves the notes in the session.
 
 - `Service` gets `pub notes: Notes`, next to `cancel`. A front end calls `push` on it
   directly. A `Command` is the wrong path for a note, because the task of the service reads commands only between runs.
@@ -107,18 +110,18 @@ that point on.``
 - After `driver.run` returns, the service drains the queue. If it has notes, the
   service puts one `Command::Prompt` with them at the front of its queue.
 
-- `UiEvent` gets `NoteDelivered { text }`, sent from the render callback through the
-  channel that the hooks already use.
+- `UiEvent` gets `NoteDelivered { text }`, sent from the hook through the sink that the
+  extensions use. `AutoPrompt` gets a `label`, so that `goal` and `btw` prompts differ.
+
+- At the end of a run, the service drains the queue. A cancel drops the notes with a
+  notice, and other ends send them as one prompt.
 
 - `commands.rs` in `buu-tui` gets `Action::Note(String)`. During a run, the UI calls `push`. For an idle agent, it sends a prompt.
 
 ### Tasks for the worker
 
-1. Read `vended_plugins/context_injector/mod.rs` and `injection/mod.rs` in `strands`
-   0.1.0. Find out with a scripted model for how many model calls an injected block is
-   in the input. Find out how a scripted model records the requests that it gets. Add
-   what you find to `docs/findings.md`. Correct this RFC where a detail differs,
-   before any code.
+1. Done: the findings are in `docs/findings.md`. An injected block reaches one model call.
+   The design uses a hook for that reason.
 2. Add `Notes`, the plugin and the event in `buu-agent`.
 3. Add the handle and the rule for the end of a run to the service.
 4. Add `Action::Note`, the label and the two states in `buu-tui`. Add the help line.
@@ -139,7 +142,7 @@ These rules from `AGENTS.md` apply:
 Tests in `buu-agent`, with a scripted model that first calls a tool and then answers:
 
 - A note that the test pushes during the tool call is in the input of the second
-  model call, inside a `user_note` block.
+  model call, inside a `user_note` block, and in each call after it.
 - The service sends `NoteDelivered` with the text of the note.
 - A second note arrives after the first, in the same model call.
 - After the run, the saved conversation has the note. A resumed session has it too.
@@ -165,8 +168,7 @@ to a model call. To roll back, revert the commit.
 - A note arrives only between model calls, and a long tool call finishes before the model reads the note.
 - The model can give a note less weight than a normal message. The rule in the system
   prompt is the only lever.
-- Task 1 can show that Strands sends an injected block for one model call only. The
-  design then needs a change, such as a normal user message at the next tool result.
+- A note stays in the conversation, and it takes tokens in each later call.
 - A helper agent does not get the note. The main agent has to pass it on.
 - The plugin runs before each model call, also in the modes that never send a note.
 

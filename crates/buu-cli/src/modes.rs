@@ -62,6 +62,7 @@ pub async fn run_oneshot(
                 | UiEvent::Lsp { .. }
                 | UiEvent::Goal { .. }
                 | UiEvent::AutoPrompt { .. }
+                | UiEvent::NoteDelivered { .. }
                 | UiEvent::AgentSwitched { .. } => {}
             }
         }

@@ -80,8 +80,16 @@ pub enum Item {
         children: Vec<Item>,
     },
     Notice(String),
-    /// A prompt that buu sent for the goal.
-    Goal(String),
+    /// A prompt that buu sent, not the user. `label` says why: `goal` or `btw`.
+    Auto {
+        label: String,
+        text: String,
+    },
+    /// A note of the user to the agent during a run.
+    Note {
+        text: String,
+        state: NoteState,
+    },
     Error(String),
 }
 
@@ -102,6 +110,17 @@ pub enum KeyOutcome {
         key: String,
         value: String,
     },
+}
+
+/// Where a note of `/btw` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteState {
+    /// In the queue. The agent has not taken it yet.
+    Waiting,
+    /// The agent took it into a model call.
+    Delivered,
+    /// A cancel dropped it.
+    Dropped,
 }
 
 /// The goal of `/goal` for the sidebar and for `/goal` with no argument.
@@ -264,6 +283,40 @@ impl App {
 
     /// Records a prompt the user sent.
     /// `/goal` with no argument: the goal, the turn count and the last reason.
+    /// A note of `/btw` typed during a run: it shows at once, waiting for a model call.
+    pub fn push_note(&mut self, text: String) {
+        self.push_item(Item::Note {
+            text,
+            state: NoteState::Waiting,
+        });
+        self.scroll = 0;
+    }
+
+    /// A cancel drops the notes that still wait.
+    fn drop_waiting_notes(&mut self) {
+        for at in 0..self.items.len() {
+            if let Item::Note { state, .. } = &mut self.items[at]
+                && *state == NoteState::Waiting
+            {
+                *state = NoteState::Dropped;
+                self.touch(at);
+            }
+        }
+    }
+
+    /// Moves the oldest waiting note with this text to `state`.
+    fn set_note_state(&mut self, text: &str, state: NoteState) {
+        let found = self.items.iter().position(
+            |item| matches!(item, Item::Note { text: t, state: NoteState::Waiting } if t == text),
+        );
+        if let Some(at) = found
+            && let Item::Note { state: s, .. } = &mut self.items[at]
+        {
+            *s = state;
+            self.touch(at);
+        }
+    }
+
     pub fn show_goal(&mut self) {
         let text = match &self.goal {
             None => "no goal. /goal <condition> sets one".to_owned(),
@@ -331,7 +384,7 @@ impl App {
         let from = self
             .items
             .iter()
-            .rposition(|it| matches!(it, Item::User(_) | Item::Goal(_)))
+            .rposition(|it| matches!(it, Item::User(_) | Item::Auto { .. }))
             .unwrap_or(0);
         if stop(&mut self.items[from..], why) {
             self.touch(from);
@@ -427,6 +480,7 @@ impl App {
             UiEvent::Cancelled => {
                 self.stop_running_calls("cancelled");
                 self.finish_run(true);
+                self.drop_waiting_notes();
                 self.push_item(Item::Notice("cancelled".into()));
             }
             UiEvent::Error { message } => {
@@ -450,8 +504,9 @@ impl App {
                     reason,
                 });
             }
-            UiEvent::AutoPrompt { text } => {
-                self.push_item(Item::Goal(text));
+            UiEvent::NoteDelivered { text } => self.set_note_state(&text, NoteState::Delivered),
+            UiEvent::AutoPrompt { label, text } => {
+                self.push_item(Item::Auto { label, text });
                 self.inflight += 1;
                 self.run_started.get_or_insert_with(Instant::now);
                 self.scroll = 0;
@@ -1136,6 +1191,14 @@ fn act(
             }
         }
         Action::Theme(name) => app.set_theme(name.as_deref()),
+        Action::Note(text) if app.running() => {
+            app.push_note(text.clone());
+            svc.notes.push(text);
+        }
+        Action::Note(text) => {
+            app.push_user(text.clone());
+            send(Command::Prompt(text));
+        }
         Action::Goal(goal) => match goal {
             commands::GoalAction::Set(condition) => send(Command::Goal(Some(condition))),
             commands::GoalAction::Clear => send(Command::Goal(None)),
@@ -1547,6 +1610,7 @@ mod tests {
             reason: Some("2 tests fail".into()),
         });
         app.apply_event(UiEvent::AutoPrompt {
+            label: "goal".into(),
             text: "The goal is not met yet".into(),
         });
         assert_eq!(app.inflight, 1, "an automatic run counts as a run");
@@ -1574,6 +1638,37 @@ mod tests {
         assert_eq!(app.goal, None);
         app.show_goal();
         assert!(matches!(app.items.last(), Some(Item::Notice(n)) if n.starts_with("no goal")));
+    }
+
+    #[test]
+    fn a_note_shows_waiting_then_delivered_and_a_cancel_drops_the_rest() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("work".into());
+        app.push_note("use staging".into());
+        app.push_note("be quick".into());
+        let shown = screen(&app, 100, 30);
+        assert!(shown.contains("btw › use staging  (waiting)"), "{shown}");
+        app.apply_event(UiEvent::NoteDelivered {
+            text: "use staging".into(),
+        });
+        let shown = screen(&app, 100, 30);
+        assert!(shown.contains("use staging  (delivered)"), "{shown}");
+        assert!(shown.contains("be quick  (waiting)"), "{shown}");
+        app.apply_event(UiEvent::Cancelled);
+        let shown = screen(&app, 100, 30);
+        assert!(shown.contains("use staging  (delivered)"), "{shown}");
+        assert!(shown.contains("be quick  (dropped)"), "{shown}");
+    }
+
+    #[test]
+    fn a_prompt_for_late_notes_has_the_btw_label_and_counts_as_a_run() {
+        let mut app = App::new("m".into(), "s".into());
+        app.apply_event(UiEvent::AutoPrompt {
+            label: "btw".into(),
+            text: "one more thing".into(),
+        });
+        assert_eq!(app.inflight, 1);
+        assert!(screen(&app, 100, 30).contains("btw › one more thing"));
     }
 
     #[test]

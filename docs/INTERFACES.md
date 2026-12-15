@@ -189,7 +189,8 @@ events. Each object has a `type` field.
 | `usage`          | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                            | No         |
 | `todos`          | `items`: a list of `content`, `active_form` and `status`                                                   | No         |
 | `goal`           | `condition` (`null` for no goal), `turns`, `limit`, `reason`                                               | No         |
-| `auto_prompt`    | `text`: a prompt that buu sent for the goal                                                                | No         |
+| `auto_prompt`    | `label` (`goal` or `btw`), `text`: a prompt that buu sent, not the user                                    | No         |
+| `note_delivered` | `text`: the agent took a note of `/btw` into a model call                                                  | No         |
 | `lsp`            | `servers`: the names of the language servers that run                                                      | No         |
 | `agent_switched` | `info`: the profile, its description, model, theme, sidebar, MCP servers, skills and the rows of `/config` | No         |
 | `setting`        | `key`, `value`                                                                                             | No         |
@@ -261,6 +262,7 @@ Other output:
 | `/fork`                | Copies the session and continues in the copy                                         |
 | `/resume ID`           | Switches to a saved session                                                          |
 | `/sessions`            | Lists the saved sessions, with forks under parents                                   |
+| `/btw NOTE`            | Gives the running agent a note for its next model call, or sends a prompt when idle  |
 | `/goal`                | Shows the goal, the turn count and the last reason                                   |
 | `/goal CONDITION`      | Sets the goal and works until it is met, up to 10 automatic turns                    |
 | `/goal clear`          | Removes the goal                                                                     |

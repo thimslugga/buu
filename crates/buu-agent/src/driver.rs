@@ -44,6 +44,7 @@ Rules:
 - Read a file before you edit it.
 - Prefer edit over write for existing files.
 - A word that starts with @ is a path in the working directory. To get its content, read the file.
+- A user_note block is a message that the user sent while you worked. Follow it from that point on.
 - Be concise. Show file paths plainly.
 - Run the project's tests or build after a change when it is cheap to do so.";
 
@@ -85,6 +86,7 @@ fn base_prompt(on: &[&str]) -> String {
             has("read"),
             "A word that starts with @ is a path in the working directory. To get its content, read the file.",
         ),
+        (true, crate::notes::RULE),
         (true, "Be concise. Show file paths plainly."),
         (
             has("shell"),
@@ -264,8 +266,11 @@ pub enum UiEvent {
         limit: usize,
         reason: Option<String>,
     },
-    /// A prompt that buu sent for the goal, not the user. Not terminal.
-    AutoPrompt { text: String },
+    /// A prompt that buu sent, not the user: for the goal, or for notes that came too late.
+    /// `label` says why. Not terminal.
+    AutoPrompt { label: String, text: String },
+    /// The agent took a note of the user into a model call. Not terminal.
+    NoteDelivered { text: String },
     /// The agent profile changed. Not terminal.
     AgentSwitched { info: crate::service::AgentInfo },
 }
@@ -367,6 +372,8 @@ pub struct AgentDriver {
     opts: DriverOptions,
     session_id: String,
     activity: Arc<Activity>,
+    /// Notes that the user sent during a run, for the next model call.
+    notes: crate::notes::Notes,
 }
 
 /// User prompts whose turns `/compact` keeps word for word: the latest prompt,
@@ -742,6 +749,7 @@ impl AgentDriver {
         let session_id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(session_id.clone());
         let activity = Arc::new(Activity::default());
+        let notes = crate::notes::Notes::default();
         // A saved session brings back its system prompt, so a resumed one is settled.
         let resumed = opts.sessions
             && opts
@@ -750,14 +758,20 @@ impl AgentDriver {
                 .unwrap_or_else(buu_config::sessions::default_dir)
                 .join(&session_id)
                 .is_dir();
-        let agent = build_agent(&opts, &session_id, &activity, resumed).await?;
+        let agent = build_agent(&opts, &session_id, &activity, &notes, resumed).await?;
         Ok(Self {
             agent,
             cancel: Arc::new(Notify::new()),
             opts,
             session_id,
             activity,
+            notes,
         })
+    }
+
+    /// The queue of notes for the running agent. A front end pushes to it during a run.
+    pub fn notes(&self) -> crate::notes::Notes {
+        self.notes.clone()
     }
 
     /// The id of the current session.
@@ -1068,7 +1082,7 @@ impl AgentDriver {
         edit(&mut opts);
         let id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(id.clone());
-        let agent = build_agent(&opts, &id, &self.activity, true).await?;
+        let agent = build_agent(&opts, &id, &self.activity, &self.notes, true).await?;
         let old = std::mem::replace(&mut self.agent, agent);
         let mut old = old;
         self.activity.forget_todos();
@@ -1158,6 +1172,7 @@ async fn build_agent(
     opts: &DriverOptions,
     session_id: &str,
     activity: &Arc<Activity>,
+    notes: &crate::notes::Notes,
     settle: bool,
 ) -> strands::Result<strands::Agent> {
     let cwd = std::env::current_dir()
@@ -1228,6 +1243,11 @@ async fn build_agent(
     }
     let ext_tools: Vec<_> = opts.extensions.iter().flat_map(|e| e.tools()).collect();
     let mut ext_plugins: Vec<_> = opts.extensions.iter().flat_map(|e| e.plugins()).collect();
+    ext_plugins.push(Arc::new(crate::notes::NotesPlugin {
+        notes: notes.clone(),
+        sink: sink.clone(),
+        agents: AtomicUsize::new(0),
+    }));
     ext_plugins.push(Arc::new(ActivityPlugin {
         shared: activity.clone(),
         agents: AtomicUsize::new(0),

@@ -10,7 +10,7 @@ use super::highlight::Highlighter;
 use super::markdown::{self, code_spans};
 use super::text::{clip, clip_spans, untab, width, wrap, wrap_words};
 use super::theme::Theme;
-use super::{Item, ToolState};
+use super::{Item, NoteState, ToolState};
 
 /// Diff lines shown under a tool call until the user expands it.
 pub const DIFF_PREVIEW_LINES: usize = 16;
@@ -407,10 +407,29 @@ pub fn block_rows(items: &[Item], prev: Option<&Item>, cx: &Ctx) -> Vec<Line<'st
                 ));
             }
         }
-        Item::Goal(text) => {
+        Item::Note { text, state } => {
             let style = Style::new().fg(t.dim).add_modifier(Modifier::BOLD);
-            let mark = [Span::styled("goal › ", style)];
-            let cont = [Span::styled("       ", style)];
+            let tag = match state {
+                NoteState::Waiting => "waiting",
+                NoteState::Delivered => "delivered",
+                NoteState::Dropped => "dropped",
+            };
+            let line = format!("{text}  ({tag})");
+            let mark = [Span::styled("btw › ", style)];
+            let cont = [Span::styled("      ", style)];
+            out.extend(wrap_words(
+                &[Span::styled(line, style)],
+                cx.width,
+                &mark,
+                &cont,
+            ));
+        }
+        Item::Auto { label, text } => {
+            let style = Style::new().fg(t.dim).add_modifier(Modifier::BOLD);
+            let prefix = format!("{label} › ");
+            let pad = " ".repeat(prefix.chars().count());
+            let mark = [Span::styled(prefix, style)];
+            let cont = [Span::styled(pad, style)];
             for (i, line) in text.split('\n').enumerate() {
                 let prefix = if i == 0 { &mark } else { &cont };
                 out.extend(wrap_words(

@@ -8,6 +8,7 @@ pub mod export;
 pub mod extension;
 pub mod lsp;
 pub mod models;
+pub mod notes;
 pub mod protect;
 pub mod sandbox;
 pub mod service;
