@@ -24,34 +24,6 @@ These files set the rules for the whole repository. Change one only when the use
 asks: `.editorconfig`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.rumdl.toml`,
 `.shellcheckrc`, `rustfmt.toml` and `rust-toolchain.toml`.
 
-## Rust
-
-Great Rust code pushes invariants into the type system so invalid states cannot even compile. Instead of relying on defensive runtime checks, null guards, or scattered comments, idiomatic Rust reads like a declarative pipeline of transformations where the compiler guarantees safety.
-
-Hallmarks of Idiomatic Rust:
-
-- Making illegal states unrepresentable. Rather than using structs full of Option<T> fields or boolean flags (e.g., is_logged_in: bool), great Rust models state machines with enum variants that carry only the data valid for that specific state.
-- Borrowing instead of cloning. Function signatures take the least restrictive type needed—such as accepting &str instead of String, or &[T] instead of &Vec<T>. Reaching for .clone() everywhere to appease the borrow checker is usually a sign that data ownership needs to be restructured.
-- Explicit, propagating error handling. Production Rust avoids .unwrap() or .expect() outside of tests or guaranteed invariants. Functions return Result<T, E> (often using thiserror for libraries and anyhow for applications) and chain operations cleanly with the ? operator.
-- Iterator pipelines over manual indexing. Instead of C-style for i in 0..vec.len() loops that incur bounds checks and off-by-one risks, idiomatic Rust transforms data using zero-cost iterator chains (.iter().filter(...).map(...).collect()).
-- Leveraging the From / Into traits. Conversions between domain types and external data structures are implemented via standard traits rather than ad-hoc helper methods.
-
-- Argument Parsing. Use clap with the derive feature. Defining your CLI flags, positional arguments, and subcommands as Rust structs and enums gives you type-safe parsing, automatic --help generation, and validation out of the box.
-- Error Handling. Use anyhow for application-level binaries. Pair it with .with_context(|| ...) so users see human-readable explanations (e.g., "Failed to read config at /etc/app.toml") instead of raw OS errors like "No such file or directory". (Save thiserror for if you expose your core logic as a reusable library).
-
-### Terminal Citizenship
-
-A tool feels "native" and trustworthy when it respects standard shell conventions:
-
-- Respect stdout vs. stderr. Send primary output data (especially structured output like JSON) strictly to stdout. Send logs, warnings, progress bars, and errors to stderr so users can safely pipe your tool into jq, grep, or files without corrupting data.
-- Support --json and Non-TTY Environments. Detect if output is being piped using std::io::IsTerminal. Automatically disable ANSI colors and interactive prompts when not attached to a terminal, and honor the NO_COLOR environment variable.
-- Return Meaningful Exit Codes. Exit with 0 on success, 1 for general runtime errors, and 2 for invalid CLI usage (clap handles 2 automatically).
-- Handle Ctrl+C and Broken Pipes. Ensure your tool exits cleanly on SIGINT (using the ctrlc crate if cleaning up temp files) and doesn't panic with a broken pipe error when piped into commands like head.
-
-### Performance & Distribution
-
-- Buffer Your I/O. Always wrap file and standard input/output streams in BufReader and BufWriter, and lock stdout/stderr (io::stdout().lock()) when printing in tight loops. Unbuffered terminal writes are one of the most common bottlenecks in CLI tools.
-
 ## Documentation
 
 Keep the docs in sync with the code. If you deviate from a doc while you write the
@@ -141,6 +113,31 @@ A Python script that needs a package gets it through `uv`: add it to the `dev` g
   `modes.rs` of `buu-cli`.
 - Add each new configuration key to `KEYS` in
   `crates/core/buu-config/src/settings.rs`. A test fails without the row.
+
+### Idiom
+
+- Encode state in an enum. Each variant contains only the data that is valid for that state.
+  Skip structs of `Option<T>` fields and boolean flags such as `is_logged_in`.
+- Borrow instead of cloning. Take the least restrictive type: `&str` over `String` and
+  `&[T]` over `&Vec<T>`. Restructure ownership before you add a `.clone()` to satisfy the
+  borrow checker.
+- Propagate errors. Return `Result<T, E>` and chain with `?`. Use `thiserror` in libraries
+  and `anyhow` in binaries. Add `.with_context(|| ...)` so the message states the failed
+  action, such as `Failed to read config at PATH`.
+- Prefer iterator chains (`.iter().filter(..).map(..).collect()`) over index loops.
+- Convert between types with `From` and `Into`, not ad-hoc helper methods.
+- Parse the command line with `clap` and its `derive` feature.
+
+### Terminal behavior
+
+- Write data, especially JSON, to stdout. Write logs, warnings, progress, and errors to
+  stderr, so a pipe into `jq` or `grep` receives only the data.
+- Check `std::io::IsTerminal`. Turn off ANSI colors and prompts when output is not a
+  terminal, and honor `NO_COLOR`.
+- Exit 0 on success, 1 on a runtime error and 2 on invalid usage (`clap` returns 2).
+- Exit cleanly on SIGINT and on a broken pipe, such as `buu | head`.
+- Wrap file and standard streams in `BufReader` and `BufWriter`. Lock stdout and stderr in
+  tight loops.
 
 ## Testing
 
