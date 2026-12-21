@@ -1,0 +1,43 @@
+# yek configuration. Run `yek` from the repository root.
+# yek already honors .gitignore; these patterns add to it.
+
+ignore_patterns:
+  - "Cargo.lock"
+  - "uv.lock"
+  - "mise.lock"
+  - "CHANGELOG.md"
+  - "docs/images/**"
+  - "docs/references/**"
+  - ".agent/**"
+  - ".kiro/**"
+  - ".venv/**"
+  - ".ruff_cache/**"
+  - ".rumdl_cache/**"
+  - ".ryl_cache/**"
+  - "repomix-output.*"
+
+# Files at the end of the output matter most. Higher score ranks higher.
+priority_rules:
+  - score: 100
+    pattern: "^AGENTS\\.md$"
+  - score: 95
+    pattern: "^docs/(ARCHITECTURE|INTERFACES|DEVELOPMENT)\\.md$"
+  - score: 90
+    pattern: "^crates/.*/src/"
+  - score: 80
+    pattern: "^crates/.*/tests/"
+  - score: 70
+    pattern: "^(Cargo\\.toml|crates/.*/Cargo\\.toml)$"
+  - score: 60
+    pattern: "^docs/(decisions|rfc)/"
+  - score: 50
+    pattern: "^(justfile|scripts/|tools/)"
+  - score: 30
+    pattern: "^(README\\.md|docs/)"
+  - score: 10
+    pattern: "^(\\.github/|contrib/|themes/)"
+
+git_boost_max: 50
+
+max_size: "1MB"
+tree_header: true

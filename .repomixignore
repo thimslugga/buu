@@ -1,0 +1,15 @@
+# Lockfiles
+Cargo.lock
+uv.lock
+mise.lock
+
+# Generated, binary-like or bulk reference material
+CHANGELOG.md
+docs/references/**
+docs/images/**
+crates/buu-tui/src/banner.ans
+
+# Local tool state
+.agent/**
+.kiro/**
+repomix-output.*

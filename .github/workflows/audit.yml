@@ -1,13 +1,18 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: audit
+
 # Check the dependencies against the advisory database once a week. ci.yml runs
 # cargo-deny on every change, but a new advisory can land against a lockfile that
 # nobody has touched.
-name: audit
 on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   advisories:
     runs-on: ubuntu-latest

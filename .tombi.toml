@@ -1,0 +1,19 @@
+# Tombi (TOML formatter and linter): https://tombi-toml.github.io/tombi/docs/configuration
+# Keep this file at the project root only. A second config deeper in the tree
+# makes the CLI and the editor disagree.
+toml-version = "v1.0.0"
+
+[files]
+# .gitignore, .ignore and .git/info/exclude are respected by default. The
+# excludes cover projects that are not git repositories.
+exclude = ["target/**", "node_modules/**", ".venv/**"]
+
+# Tombi's defaults are its recommended style. Only the values that
+# .editorconfig sets for *.toml are overridden here.
+[format.rules]
+indent-style = "space"
+indent-width = 4
+line-width = 80
+
+# Out-of-order tables and keys stay warnings. Run `tombi lint --error-on-warnings`
+# in CI to make them fail the build.

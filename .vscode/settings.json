@@ -1,7 +1,22 @@
 {
+  "explorer.autoReveal": true,
+  "editor.bracketPairColorization.enabled": true,
+  "editor.fontFamily": "FiraCode Nerd Font",
+  "editor.fontLigatures": true,
+  "editor.fontSize": 14,
+  "editor.guides.bracketPairs": true,
+  "editor.guides.bracketPairsHorizontal": true,
+  "editor.guides.highlightActiveBracketPair": true,
+  "editor.stickyScroll.enabled": false,
+  "editor.hover.delay": 1500,
+  "editor.rulers": [100],
+  "terminal.integrated.fontSize": 14,
+  "window.zoomLevel": 0,
   "chat.disableAIFeatures": true,
   "chat.agent.enabled": true,
+  "files.trimTrailingWhitespace": true,
   "files.watcherExclude": { "**/target/**": true },
+  "yaml.schemaStore.enable": true,
   "rust-analyzer.cargo.targetDir": true,
   "rust-analyzer.check.command": "clippy",
   "rust-analyzer.check.allTargets": true,
@@ -12,5 +27,17 @@
   "[python]": {
     "editor.defaultFormatter": "ms-python.python",
     "editor.formatOnSave": true
+  },
+  "[yaml]": {
+    "editor.defaultFormatter": "oxc.oxc-vscode"
+  },
+  "[json]": {
+    "editor.defaultFormatter": "oxc.oxc-vscode"
+  },
+  "[jsonc]": {
+    "editor.defaultFormatter": "oxc.oxc-vscode"
+  },
+  "[json5]": {
+    "editor.defaultFormatter": "oxc.oxc-vscode"
   }
 }

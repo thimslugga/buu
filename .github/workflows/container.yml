@@ -1,7 +1,10 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: container
+
 # Build the container image when a file that the build reads changes, so that a
 # Dependabot bump of the base image or of a crate is proven to build. The image is
 # not pushed anywhere.
-name: container
 on:
   push:
     branches: [main]
@@ -13,11 +16,14 @@ on:
       - .github/workflows/container.yml
   pull_request:
     paths: *paths
+
 permissions:
   contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest

@@ -1,20 +1,39 @@
 #!/usr/bin/env just --justfile
 
-# buu: project tasks.
+# buu - project tasks
+#
 # Needs: cargo, cargo-deny, rumdl, ryl, shellcheck, shfmt, typos, prek, git-cliff,
 # hadolint, oxfmt, oxlint, ls-lint, gitleaks (`just lint-secrets` only; the prek hook builds its own copy), vale
 # (`just lint-prose`), and podman (`just build-container` and `just cross` only).
 
-set positional-arguments
-set dotenv-load := false
+just := just_executable()
+git := require('git')
+git-cliff := require('git-cliff')
+gh := require('gh')
+cargo := require('cargo')
+cargo-deny := require('cargo-deny')
+jq := require('jq')
+typos := require('typos')
+
+set script-interpreter := ['bash', '-euo', "pipefail"]
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
+set default-list
+set default-script
+set positional-arguments
+set dotenv-load := false
+#set unstable
+
+name                    := 'buu'
 project_root            := justfile_directory()
+cargo_target_dir        := env('CARGO_TARGET_DIR', 'target')
+version                 := `git describe --tags --always`
+ldflags                 := "-X main.version=" + version
 
 bin := "target/debug/buu"
 
-# List the recipes.
+# List the recipes
 [private]
 default:
     @just --justfile "{{justfile()}}" --list --unsorted
@@ -35,6 +54,19 @@ system-info:
 edit:
     zed {{ project_root }}
 
+# ---- Git hooks -------------------------------------------------------------
+
+# Install the git hooks (prek): the pre-commit checks, the commit-message check, and
+# the pre-push checks (cargo deny and the tests).
+[group('hooks')]
+hooks-install:
+    prek install --prepare-hooks --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
+
+# Run every hook on every tracked file.
+[group('hooks')]
+hooks-run:
+    prek run --all-files
+
 # Rust
 
 # Install and setup rust toolchain
@@ -43,6 +75,14 @@ install-rust:
     curl --proto '=https' --tlsv1.2 -sSf 'https://sh.rustup.rs' | sh -s -- -y
     echo "sourcing $HOME/.cargo/env..."
     source $HOME/.cargo/env
+
+update:
+    cargo +nightly -Z unstable-options update --breaking
+    cargo update
+
+rust-info:
+    rustc --version
+    cargo --version
 
 rustup *args:
     rustup {{ args }}
@@ -62,38 +102,39 @@ rust-add-clippy:
 rust-add-rust-src:
     just rust-add-component rust-src
 
+
 # ---- build -----------------------------------------------------------------
+
+# Debug build: target/debug/buu
+[group('build')]
+build-dev:
+    cargo build
 
 # Optimized build (thin LTO, stripped): target/release/buu. The same as `just build-release`.
 [group('build')]
 build: build-release
 
-# Optimized build (thin LTO, stripped): target/release/buu.
+# Optimized build (thin LTO, stripped): target/release/buu
 [group('build')]
 build-release:
     cargo build --release
 
-# Debug build: target/debug/buu.
-[group('build')]
-build-dev:
-    cargo build
-
-# Build a release binary for another Linux target in a container (needs cross and podman).
+# Build a release binary for another Linux target in a container (needs cross and podman)
 [group('build')]
 cross target='x86_64-unknown-linux-gnu':
     CROSS_CONTAINER_ENGINE=podman cross build --release --locked --target {{target}}
 
-# Build the container image with podman. The result is tagged `buu`.
+# Build the container image with podman. The result is tagged `buu`
 [group('build')]
 build-container:
     podman build --tag buu --file Containerfile .
 
-# Build the API docs.
+# Build the API docs
 [group('build')]
 build-docs:
     cargo doc --no-deps
 
-# Install buu into ~/.cargo/bin.
+# Install buu into ~/.cargo/bin
 [group('build')]
 install:
     cargo install --path crates/buu-cli --locked
@@ -278,22 +319,13 @@ changelog-preview:
 next-version:
     git cliff --bumped-version
 
-# ---- git hooks -------------------------------------------------------------
-
-# Install the git hooks (prek): the pre-commit checks, the commit-message check, and
-# the pre-push checks (cargo deny and the tests).
-[group('hooks')]
-hooks-install:
-    prek install --prepare-hooks --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
-
-# Run every hook on every tracked file.
-[group('hooks')]
-hooks-run:
-    prek run --all-files
-
 # ---- housekeeping ----------------------------------------------------------
 
-# Remove build output.
+# Clean all build artifacts
 [group('housekeeping')]
 clean:
     cargo clean
+
+[group('housekeeping')]
+clean-dist: clean
+    rm -rf .cargo target
