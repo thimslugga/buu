@@ -170,7 +170,10 @@ keys.
 | `sandbox_rw`      | list of paths   | empty                                                                                                  |
 | `theme`           | string          | `default`                                                                                              |
 | `sidebar`         | boolean         | `true`                                                                                                 |
+| `ponytail`        | string          | `off`. The ponytail level of a new session: `off`, `lite`, `full` or `ultra`                           |
 | `banner`          | boolean         | `true`                                                                                                 |
+| `terminal`        | boolean         | `true`. `false` turns the terminal panel off. A change applies at the next start                       |
+| `terminal_key`    | string          | `ctrl-t`. The key of the terminal panel: `ctrl-` or `alt-` and one character, or `f1` to `f12`         |
 | `description`     | string          | none. For an agent profile                                                                             |
 | `lsp`             | table of tables | empty. One `[lsp.NAME]` table for each language server: `command`, `args`, `language` and `extensions` |
 
@@ -224,8 +227,10 @@ events. Each object has a `type` field.
 | `usage`          | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                            | No         |
 | `todos`          | `items`: a list of `content`, `active_form` and `status`                                                   | No         |
 | `goal`           | `condition` (`null` for no goal), `turns`, `limit`, `reason`                                               | No         |
-| `auto_prompt`    | `label` (`goal` or `btw`), `text`: a prompt that buu sent, not the user                                    | No         |
-| `note_delivered` | `text`: the agent took a note of `/btw` into a model call                                                  | No         |
+| `auto_prompt`    | `label` (`goal`), `text`: a prompt that buu sent, not the user                                             | No         |
+| `aside`          | `question`, `text`: the answer to a side question of `/btw`                                                | No         |
+| `aside_failed`   | `question`, `error`: a side question failed                                                                | No         |
+| `ponytail`       | `level`: the ponytail level of the session, sent at a change and not at the start while it is `off`        | No         |
 | `lsp`            | `servers`: the names of the language servers that run                                                      | No         |
 | `agent_switched` | `info`: the profile, its description, model, theme, sidebar, MCP servers, skills and the rows of `/config` | No         |
 | `setting`        | `key`, `value`                                                                                             | No         |
@@ -289,29 +294,36 @@ Other output:
 
 ## Slash commands
 
-| Command                | What it does                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| `/help`, `/?`          | Lists the commands, with the files of both directories                               |
-| `/quit`, `/exit`, `/q` | Quits                                                                                |
-| `/new`                 | Starts a new session                                                                 |
-| `/fork`                | Copies the session and continues in the copy                                         |
-| `/resume ID`           | Switches to a saved session                                                          |
-| `/sessions`            | Lists the saved sessions, with forks under parents                                   |
-| `/btw NOTE`            | Gives the running agent a note for its next model call, or sends a prompt when idle  |
-| `/goal`                | Shows the goal, the turn count and the last reason                                   |
-| `/goal CONDITION`      | Sets the goal and works until it is met, up to 10 automatic turns                    |
-| `/goal clear`          | Removes the goal                                                                     |
-| `/export`              | Writes the conversation to `buu-ID.md`                                               |
-| `/export PATH`         | Writes the conversation to a new file at `PATH`                                      |
-| `/compact`             | Replaces older turns with a summary                                                  |
-| `/models`, `/model`    | Opens the list of models                                                             |
-| `/model PROVIDER/NAME` | Switches to a model by its name                                                      |
-| `/theme`               | Lists the themes                                                                     |
-| `/agent`               | Opens the list of agent profiles                                                     |
-| `/agent NAME`          | Switches to a profile. `off` is no profile                                           |
-| `/config`              | Opens the list of configuration keys                                                 |
-| `/config KEY`          | Shows a key, its source and its allowed values                                       |
-| `/config KEY VALUE`    | Changes a key, applies it and saves it                                               |
-| `/theme NAME`          | Sets a theme                                                                         |
-| `/sidebar`             | Shows or hides the sidebar                                                           |
-| `/NAME ARGS`           | Runs the prompt template `.agent/commands/NAME.md`, or else `CONFIG/prompts/NAME.md` |
+| Command                   | What it does                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| `/help`, `/?`             | Lists the commands, with the files of both directories                               |
+| `/quit`, `/exit`, `/q`    | Quits                                                                                |
+| `/new`                    | Starts a new session                                                                 |
+| `/fork`                   | Copies the session and continues in the copy                                         |
+| `/resume ID`              | Switches to a saved session                                                          |
+| `/sessions`               | Lists the saved sessions, with forks under parents                                   |
+| `/btw QUESTION`           | Asks a side question and shows the answer in a panel, outside the conversation       |
+| `/ponytail`               | Shows the status while the mode is on, or turns it on at the default level or `full` |
+| `/ponytail LEVEL`         | Sets the level of the session: `off`, `lite`, `full` or `ultra`                      |
+| `/ponytail status`        | Shows the level of the session and the default level                                 |
+| `/ponytail default LEVEL` | Saves the default level for new sessions. The session keeps its level                |
+| `/goal`                   | Shows the goal, the turn count and the last reason                                   |
+| `/goal CONDITION`         | Sets the goal and works until it is met, up to 10 automatic turns                    |
+| `/goal clear`             | Removes the goal                                                                     |
+| `/export`                 | Writes the conversation to `buu-ID.md`                                               |
+| `/export PATH`            | Writes the conversation to a new file at `PATH`                                      |
+| `/compact`                | Replaces older turns with a summary                                                  |
+| `/models`, `/model`       | Opens the list of models                                                             |
+| `/model PROVIDER/NAME`    | Switches to a model by its name                                                      |
+| `/effort`                 | Opens the list of reasoning efforts, with the current one marked                     |
+| `/effort LEVEL`           | Sets the reasoning effort, rebuilds the agent and saves the key `model_effort`       |
+| `/theme`                  | Lists the themes                                                                     |
+| `/agent`                  | Opens the list of agent profiles                                                     |
+| `/agent NAME`             | Switches to a profile. `off` is no profile                                           |
+| `/config`                 | Opens the list of configuration keys                                                 |
+| `/config KEY`             | Shows a key, its source and its allowed values                                       |
+| `/config KEY VALUE`       | Changes a key, applies it and saves it                                               |
+| `/theme NAME`             | Sets a theme                                                                         |
+| `/sidebar`                | Shows or hides the sidebar                                                           |
+| `/terminal`               | Shows the terminal panel. The `terminal_key` key shows and hides it                  |
+| `/NAME ARGS`              | Runs the prompt template `.agent/commands/NAME.md`, or else `CONFIG/prompts/NAME.md` |

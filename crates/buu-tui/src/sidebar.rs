@@ -327,7 +327,13 @@ pub fn draw(f: &mut Frame, area: Rect, app: &App) {
     rows.extend(goal_rows(app, w, t));
 
     // The lists share the rows that are left, above the hint on the last row.
+    let ponytail: Vec<String> = if app.ponytail == "off" {
+        Vec::new()
+    } else {
+        vec![app.ponytail.clone()]
+    };
     let lists: Vec<(&str, &[String])> = [
+        ("Ponytail", &ponytail[..]),
         ("MCP", &app.mcp[..]),
         ("LSP", &app.lsp[..]),
         ("Skills", &app.skills[..]),

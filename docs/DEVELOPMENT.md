@@ -66,6 +66,7 @@ crates/         the code. A crate has src/, and tests/ for its integration tests
   core/buu-config/  config file, agent profiles, instruction files, session directories
   core/buu-lsp/     a client for language servers, for their diagnostics
   core/buu-syntax/  symbols and syntax errors of source files, from tree-sitter
+  core/buu-term/    a shell in a pseudo-terminal, with a screen model of its output
   buu-agent/        the agent on the Strands harness, its service and the extensions
   buu-tui/          the interactive terminal UI
   extend/buu-acp/   the Agent Client Protocol front end, for editors
@@ -82,7 +83,7 @@ docs/           ARCHITECTURE.md (components and invariants), INTERFACES.md (the
 ```
 
 The dependencies go one way: `buu-config`, then `buu-lsp` and `buu-syntax`, then `buu-agent`, then `buu-tui` and
-`buu-acp`, then `buu-cli`. Only `buu-agent` has `strands` and `strands-harness` in its
+`buu-acp`, then `buu-cli`. `buu-term` has no workspace dependency, and only `buu-tui` uses it. Only `buu-agent` has `strands` and `strands-harness` in its
 dependencies, and the compiler then rejects a Strands type in a front end. `buu-cli`
 and `buu-acp` have `strands` as a dev-dependency, because their tests use the scripted
 model. `crates/core/` is for crates with no Strands types, and `crates/extend/` is for
@@ -97,6 +98,9 @@ optional front ends.
 | `buu-tui`    | `lib.rs`          | The interactive terminal UI: state, keys, layout and the event loop                                               |
 | `buu-tui`    | other files       | Drawing: `transcript`, `markdown`, `highlight`, `sidebar`, `theme`, `text` and `num`                              |
 | `buu-tui`    | `commands.rs`     | Slash commands, prompt templates and their front matter                                                           |
+| `buu-tui`    | `shell.rs`        | The terminal panel: layout, keys, the unread mark and the screen drawing                                          |
+| `buu-tui`    | `termkey.rs`      | The bytes that a terminal sends for a key, and the `terminal_key` binding                                         |
+| `buu-tui`    | `panel.rs`        | The panel of a `/btw` side question                                                                               |
 | `buu-tui`    | `overlay.rs`      | A list in a box over the conversation. `picker.rs` fills it for `/models`                                         |
 | `buu-tui`    | `banner.rs`       | The banner of a new session: the color picture (`banner.ans`), the letters and the text                           |
 | `buu-tui`    | `complete.rs`     | The list of project paths, its ranking, and the popup that `@` opens                                              |
@@ -108,7 +112,8 @@ optional front ends.
 | `buu-agent`  | `export.rs`       | Turns a conversation into a Markdown file, and writes it to a new path                                            |
 | `buu-agent`  | `web.rs`          | The guard of `web_fetch`: metadata hosts denied, one approval for each host                                       |
 | `buu-agent`  | `chatgpt.rs`      | The `chatgpt/` models: the sign-in through `rig`, and the model for the subscription backend                      |
-| `buu-agent`  | `notes.rs`        | The queue of `/btw` notes and the hook that puts them into a model call                                           |
+| `buu-agent`  | `ponytail.rs`     | The ponytail levels, the block for the system prompt and the phrases that turn the mode off                       |
+| `buu-agent`  | `aside.rs`        | Side questions of `/btw`: the copy of the conversation, the plugin that updates it and the request                |
 | `buu-agent`  | `models.rs`       | Builds the model list of `/models` from a built-in table and a live lookup                                        |
 | `buu-agent`  | `extension.rs`    | The `Extension` trait for compiled-in tools and plugins                                                           |
 | `buu-agent`  | `protect.rs`      | The path-protection plugin                                                                                        |
@@ -116,6 +121,7 @@ optional front ends.
 | `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                                                       |
 | `buu-lsp`    | `client.rs`       | The client: handshake, file text, diagnostics, shutdown                                                           |
 | `buu-lsp`    | `frame.rs`        | The `Content-Length` framing of the messages                                                                      |
+| `buu-term`   | `lib.rs`          | `Terminal`: the shell in a pseudo-terminal, the reader thread and the `vt100` screen                              |
 | `buu-syntax` | `lib.rs`          | `Language`, from the file extension, and the bounded parse                                                        |
 | `buu-syntax` | `outline.rs`      | The symbols of a text, with line ranges and depth                                                                 |
 | `buu-syntax` | `errors.rs`       | The syntax errors of a text: error and missing nodes                                                              |

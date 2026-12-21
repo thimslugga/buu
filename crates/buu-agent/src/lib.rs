@@ -1,6 +1,7 @@
 //! The buu agent: the driver on the Strands harness, the service that front ends
 //! talk to, and the extensions. This is the only crate that names Strands types.
 
+pub mod aside;
 pub mod chatgpt;
 pub mod cli_tools;
 pub mod driver;
@@ -9,7 +10,7 @@ pub mod export;
 pub mod extension;
 pub mod lsp;
 pub mod models;
-pub mod notes;
+pub mod ponytail;
 pub mod protect;
 pub mod sandbox;
 pub mod service;

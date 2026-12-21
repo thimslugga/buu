@@ -105,7 +105,7 @@ A Python script that needs a package gets it through `uv`: add it to the `dev` g
   `strands-harness` to the dependencies of another crate. The tests of `buu-cli` and
   `buu-acp` use `strands` as a dev-dependency for the scripted model.
 - Dependencies between the crates go one way: `buu-config`, then `buu-lsp` and `buu-syntax`, then `buu-agent`, then
-  `buu-tui` and `buu-acp`, then `buu-cli`. A front end does not depend on another front end.
+  `buu-tui` and `buu-acp`, then `buu-cli`. A front end does not depend on another front end. `buu-term` has no workspace dependency, and only `buu-tui` uses it.
 - Hooks from separate plugins run in no dependable order. `SandboxExtension` runs the
   `protect` check and the command wrapping in one hook for that reason.
 - The SDK starts plugins on the first run, so time a build together with a first run.

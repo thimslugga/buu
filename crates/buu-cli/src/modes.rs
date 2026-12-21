@@ -59,10 +59,12 @@ pub async fn run_oneshot(
                 | UiEvent::Usage { .. }
                 | UiEvent::Todos { .. }
                 | UiEvent::Setting { .. }
+                | UiEvent::Ponytail { .. }
                 | UiEvent::Lsp { .. }
                 | UiEvent::Goal { .. }
                 | UiEvent::AutoPrompt { .. }
-                | UiEvent::NoteDelivered { .. }
+                | UiEvent::Aside { .. }
+                | UiEvent::AsideFailed { .. }
                 | UiEvent::AgentSwitched { .. } => {}
             }
         }

@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use buu_agent::ponytail::Level;
+
 use crate::text::clip;
 
 /// Where a command comes from.
@@ -37,6 +39,20 @@ pub enum GoalAction {
     Set(String),
 }
 
+/// What `/ponytail` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PonytailAction {
+    /// Show the status when the mode is on, and turn it on when it is off.
+    Bare,
+    Status,
+    /// Set the level of the session.
+    Set(Level),
+    /// Save the level for new sessions.
+    Default(Level),
+    /// The word is not a level. Holds the word.
+    Invalid(String),
+}
+
 /// The directories that hold command files, the first with the highest priority.
 pub type CommandDirs = [(CommandSource, PathBuf)];
 
@@ -59,8 +75,10 @@ pub enum Action {
     Theme(Option<String>),
     /// Show or hide the sidebar.
     Sidebar,
-    /// A note for the running agent, or a prompt when the agent is idle.
-    Note(String),
+    /// Show the terminal panel.
+    Terminal,
+    /// A side question: one answer from the model, outside the conversation.
+    Aside(String),
     /// Set, show or remove the goal.
     Goal(GoalAction),
     /// Write the conversation to a Markdown file. `None` is the default name.
@@ -72,6 +90,10 @@ pub enum Action {
         key: Option<String>,
         value: Option<String>,
     },
+    /// Show or change the ponytail mode.
+    Ponytail(PonytailAction),
+    /// Open the list of reasoning efforts, or set one.
+    Effort(Option<String>),
     /// Show a message and do nothing else.
     Message(String),
 }
@@ -88,15 +110,26 @@ const BUILTIN: &[(&str, &str, &str)] = &[
     ("fork", "", "branch this session and continue on the copy"),
     ("resume", "<id>", "switch to a saved session"),
     ("sessions", "", "list saved sessions"),
+    ("terminal", "", "show the terminal panel"),
     (
         "btw",
-        "<note>",
-        "tell the running agent something, which it reads at its next model call",
+        "<question>",
+        "ask a side question, answered outside the conversation",
     ),
     (
         "goal",
         "[condition|clear]",
         "work until a condition is met, or show or remove the goal",
+    ),
+    (
+        "effort",
+        "[LEVEL]",
+        "set the reasoning effort of the model, or list the levels",
+    ),
+    (
+        "ponytail",
+        "[lite|full|ultra|off|status|default LEVEL]",
+        "ask for the smallest complete change, or show the level",
     ),
     (
         "export",
@@ -285,8 +318,9 @@ pub fn parse(line: &str, dirs: &CommandDirs) -> Action {
         "models" => Action::Models,
         "model" if args.is_empty() => Action::Models,
         "model" => Action::SwitchModel(args.to_owned()),
-        "btw" if args.is_empty() => Action::Message("usage: /btw <note>".into()),
-        "btw" => Action::Note(args.to_owned()),
+        "btw" if args.is_empty() => Action::Message("usage: /btw <question>".into()),
+        "btw" => Action::Aside(args.to_owned()),
+        "terminal" => Action::Terminal,
         "goal" if args.is_empty() => Action::Goal(GoalAction::Show),
         "goal" if args == "clear" => Action::Goal(GoalAction::Clear),
         "goal" => Action::Goal(GoalAction::Set(args.to_owned())),
@@ -303,12 +337,34 @@ pub fn parse(line: &str, dirs: &CommandDirs) -> Action {
                 value: (!value.is_empty()).then(|| value.to_owned()),
             }
         }
+        "ponytail" => Action::Ponytail(ponytail_action(args)),
+        "effort" if args.is_empty() => Action::Effort(None),
+        "effort" => Action::Effort(Some(args.to_owned())),
         "resume" if args.is_empty() => Action::Message("usage: /resume <id>".into()),
         "resume" => Action::Resume(args.to_owned()),
         _ => match load_template(dirs, name) {
             Some(tpl) => Action::Prompt(expand(&tpl, args)),
             None => Action::Message(format!("unknown command: /{name} (try /help)")),
         },
+    }
+}
+
+fn ponytail_action(args: &str) -> PonytailAction {
+    let mut words = args.split_whitespace();
+    match (words.next(), words.next()) {
+        (None, _) => PonytailAction::Bare,
+        (Some(w), _) if w.eq_ignore_ascii_case("status") => PonytailAction::Status,
+        (Some(w), level) if w.eq_ignore_ascii_case("default") => {
+            let word = level.unwrap_or_default();
+            Level::parse(word).map_or_else(
+                || PonytailAction::Invalid(word.to_owned()),
+                PonytailAction::Default,
+            )
+        }
+        (Some(w), _) => Level::parse(w).map_or_else(
+            || PonytailAction::Invalid(w.to_owned()),
+            PonytailAction::Set,
+        ),
     }
 }
 
@@ -338,15 +394,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn btw_takes_a_note() {
+    fn btw_takes_a_question() {
         assert_eq!(
-            parse("/btw use staging", &[]),
-            Action::Note("use staging".into())
+            parse("/btw what is -m?", &[]),
+            Action::Aside("what is -m?".into())
         );
         assert_eq!(
             parse("/btw", &[]),
-            Action::Message("usage: /btw <note>".into())
+            Action::Message("usage: /btw <question>".into())
         );
+    }
+
+    #[test]
+    fn terminal_shows_the_panel() {
+        assert_eq!(parse("/terminal", &[]), Action::Terminal);
+    }
+
+    #[test]
+    fn there_is_no_note_command() {
+        assert!(BUILTIN.iter().all(|(name, ..)| *name != "note"));
     }
 
     #[test]
@@ -397,6 +463,48 @@ mod tests {
             parse("/config model a/b c", &[]),
             cfg(Some("model"), Some("a/b c"))
         );
+    }
+
+    #[test]
+    fn effort_forms() {
+        assert_eq!(parse("/effort", &[]), Action::Effort(None));
+        assert_eq!(
+            parse("/effort xhigh", &[]),
+            Action::Effort(Some("xhigh".into()))
+        );
+    }
+
+    #[test]
+    fn ponytail_forms() {
+        use buu_agent::ponytail::Level;
+        let p = |line| parse(line, &[]);
+        assert_eq!(p("/ponytail"), Action::Ponytail(PonytailAction::Bare));
+        assert_eq!(
+            p("/ponytail status"),
+            Action::Ponytail(PonytailAction::Status)
+        );
+        assert_eq!(
+            p("/ponytail ULTRA"),
+            Action::Ponytail(PonytailAction::Set(Level::Ultra))
+        );
+        assert_eq!(
+            p("/ponytail lite extra words"),
+            Action::Ponytail(PonytailAction::Set(Level::Lite))
+        );
+        assert_eq!(
+            p("/ponytail default full"),
+            Action::Ponytail(PonytailAction::Default(Level::Full))
+        );
+        for line in [
+            "/ponytail review",
+            "/ponytail default",
+            "/ponytail default review",
+        ] {
+            assert!(
+                matches!(p(line), Action::Ponytail(PonytailAction::Invalid(_))),
+                "{line}"
+            );
+        }
     }
 
     #[test]

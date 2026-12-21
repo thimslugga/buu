@@ -2,9 +2,11 @@
 
 use std::path::PathBuf;
 
+use buu_agent::ponytail::Level;
 use buu_agent::service::Command;
 use buu_config::settings::{self, Kind, Setting, Source};
 
+use crate::commands::PonytailAction;
 use crate::overlay::{Outcome, Overlay, Row};
 use crate::text::clip;
 use crate::{App, KeyOutcome, theme};
@@ -102,6 +104,19 @@ fn choice_rows(values: &[String], current: &str) -> Vec<Row> {
 impl App {
     fn setting(&self, key: &str) -> Option<&Setting> {
         self.config.rows.iter().find(|s| s.key == key)
+    }
+
+    /// Opens the list of reasoning efforts, with the current one marked.
+    pub fn open_effort(&mut self) {
+        let current = self
+            .setting("model_effort")
+            .map_or_else(|| "auto".to_owned(), |s| s.value.clone());
+        let values: Vec<String> = settings::EFFORTS.iter().map(|v| (*v).to_owned()).collect();
+        let rows = choice_rows(&values, &current);
+        self.config.choice = Some((
+            "model_effort".to_owned(),
+            Overlay::new("effort", rows, &current),
+        ));
     }
 
     /// Opens the `/config` list.
@@ -226,8 +241,17 @@ impl App {
                 self.save_setting(key, &value, false);
                 None
             }
-            // The banner shows at the start, so the change applies at the next start.
-            "banner" => {
+            "terminal_key" => {
+                if let Err(e) = crate::termkey::Binding::parse(&value) {
+                    self.notice(format!("terminal_key: {e}"));
+                    return None;
+                }
+                self.save_setting(key, &value, true);
+                None
+            }
+            // The default level is for new sessions, and the terminal is set up at the
+            // start, so these changes apply at the next start.
+            "banner" | "ponytail" | "terminal" => {
                 self.save_setting(key, &value, true);
                 None
             }
@@ -245,6 +269,45 @@ impl App {
                 value,
             }),
         }
+    }
+
+    /// The command for `/ponytail`, or `None` when it only shows a notice or saves the default.
+    pub fn ponytail_command(&mut self, action: PonytailAction) -> Option<Command> {
+        let default = self
+            .setting("ponytail")
+            .map_or_else(|| "off".to_owned(), |s| s.value.clone());
+        match action {
+            PonytailAction::Bare if self.ponytail == "off" => Some(Command::Ponytail(
+                Level::parse(&default)
+                    .filter(|l| *l != Level::Off)
+                    .unwrap_or(Level::Full),
+            )),
+            PonytailAction::Bare | PonytailAction::Status => {
+                self.notice(format!(
+                    "Ponytail: current {}, default {default}",
+                    self.ponytail
+                ));
+                None
+            }
+            PonytailAction::Set(level) => Some(Command::Ponytail(level)),
+            PonytailAction::Default(level) => {
+                self.change("ponytail", level.as_str());
+                None
+            }
+            PonytailAction::Invalid(word) => {
+                self.notice(if word.is_empty() {
+                    "usage: /ponytail default off|lite|full|ultra".to_owned()
+                } else {
+                    format!("Unknown ponytail mode: {word}. Use off, lite, full or ultra.")
+                });
+                None
+            }
+        }
+    }
+
+    /// True for a message that turns ponytail off in chat while the mode is on.
+    pub fn deactivates(&self, text: &str) -> bool {
+        self.ponytail != "off" && buu_agent::ponytail::is_deactivation(text)
     }
 
     /// The agent changed `key`. Updates the UI and saves the value.
@@ -341,6 +404,57 @@ mod tests {
 
     fn file(dir: &tempfile::TempDir) -> String {
         std::fs::read_to_string(dir.path().join("config.toml")).unwrap()
+    }
+
+    #[test]
+    fn ponytail_commands_follow_the_extension() {
+        use crate::commands::PonytailAction as P;
+        use buu_agent::ponytail::Level;
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(&dir, "", &[]);
+        let sent = |c: Option<Command>| c.map(|c| format!("{c:?}"));
+
+        // Off, with the default `off`: the bare command turns the mode on at full.
+        assert_eq!(
+            sent(app.ponytail_command(P::Bare)),
+            Some("Ponytail(Full)".into())
+        );
+        // Off, with another default: the bare command uses that default.
+        let mut app2 = self::app(&dir, "ponytail = \"lite\"\n", &[]);
+        assert_eq!(
+            sent(app2.ponytail_command(P::Bare)),
+            Some("Ponytail(Lite)".into())
+        );
+        // On: the bare command and `status` only say where things stand.
+        app.ponytail = "ultra".into();
+        assert!(app.ponytail_command(P::Bare).is_none());
+        assert!(app.ponytail_command(P::Status).is_none());
+        assert_eq!(last_notice(&app), "Ponytail: current ultra, default off");
+        assert_eq!(
+            sent(app.ponytail_command(P::Set(Level::Lite))),
+            Some("Ponytail(Lite)".into())
+        );
+        // `default` saves the key and leaves the session alone.
+        assert!(app.ponytail_command(P::Default(Level::Full)).is_none());
+        assert!(file(&dir).contains("ponytail = \"full\""), "{}", file(&dir));
+        assert_eq!(app.ponytail, "ultra");
+        // A word that is not a level changes nothing.
+        assert!(app.ponytail_command(P::Invalid("review".into())).is_none());
+        assert_eq!(
+            last_notice(&app),
+            "Unknown ponytail mode: review. Use off, lite, full or ultra."
+        );
+    }
+
+    #[test]
+    fn only_the_whole_phrase_turns_ponytail_off_in_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(&dir, "", &[]);
+        assert!(!app.deactivates("stop ponytail"), "the mode is off");
+        app.ponytail = "full".into();
+        assert!(app.deactivates("Stop Ponytail."));
+        assert!(app.deactivates("normal mode"));
+        assert!(!app.deactivates("add a normal mode toggle"));
     }
 
     #[test]
@@ -500,6 +614,72 @@ mod tests {
             );
         }
         assert_eq!(file(&dir), "");
+    }
+
+    #[test]
+    fn effort_opens_the_levels_with_the_current_one_and_applies_a_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(&dir, "model_effort = \"high\"\n", &[]);
+        app.open_effort();
+        let shown = screen(&app);
+        for level in [
+            "auto", "off", "minimal", "low", "medium", "high", "xhigh", "max",
+        ] {
+            assert!(shown.contains(level), "{level}: {shown}");
+        }
+        // The cursor starts on the current level. Down moves to `xhigh`.
+        app.on_key(key(KeyCode::Down));
+        let outcome = app.on_key(key(KeyCode::Enter));
+        assert_eq!(
+            outcome,
+            KeyOutcome::Change {
+                key: "model_effort".into(),
+                value: "xhigh".into()
+            }
+        );
+        // The list is closed after the choice.
+        assert!(!screen(&app).contains("minimal"));
+    }
+
+    #[test]
+    fn effort_with_a_level_goes_through_the_config_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(&dir, "", &[]);
+        let sent = app.change("model_effort", "low");
+        assert!(matches!(
+            sent,
+            Some(Command::Set { ref key, ref value }) if key == "model_effort" && value == "low"
+        ));
+        assert_eq!(app.change("model_effort", "fast"), None);
+        assert!(last_notice(&app).contains("cannot be \"fast\""));
+    }
+
+    #[test]
+    fn the_terminal_keys_are_saved_for_the_next_start_and_a_bad_key_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(&dir, "", &[]);
+        assert_eq!(app.change("terminal_key", "alt-t"), None);
+        assert!(
+            last_notice(&app).contains("next start"),
+            "{}",
+            last_notice(&app)
+        );
+        let saved = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(saved.contains("terminal_key = \"alt-t\""), "{saved}");
+        assert_eq!(app.change("terminal_key", "t"), None);
+        assert!(
+            last_notice(&app).contains("needs ctrl or alt"),
+            "{}",
+            last_notice(&app)
+        );
+        let saved = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(
+            saved.contains("alt-t") && !saved.contains("\"t\""),
+            "{saved}"
+        );
+        assert_eq!(app.change("terminal", "false"), None);
+        let saved = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(saved.contains("terminal = false"), "{saved}");
     }
 
     #[test]

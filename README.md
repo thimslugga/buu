@@ -152,6 +152,16 @@ The frame of the input box names the project, the git branch, the model and the
 session. A sidebar shows context use, output speed, cache hits, MCP servers and skills.
 It needs a terminal at least 90 columns wide, and `/sidebar` hides or shows it.
 
+`Ctrl-T` and `/terminal` show a shell in the lower 60 percent of the conversation area. A
+terminal with fewer than 24 rows gives the whole area to the shell. The shell is `$SHELL`,
+or `sh`, in the working directory. It runs with your rights and outside the sandbox, the
+approvals and the `protect` list, as a second terminal window does. While the panel shows, each key goes to the
+shell, and `Ctrl-T` hides the panel. `Shift-PageUp` and `Shift-PageDown` scroll the output. The shell goes
+on while the panel is hidden, and the hint at the top right of the input box gets a `*` when new
+output came. A shell that exits closes the panel, and the next show starts a new one. A run of
+the agent goes on while the panel shows. `terminal_key` sets another key, and
+`terminal = false` turns the panel off.
+
 Type `@` at the start of a word to list the files of the project. The files that git
 tracks and the new files that git does not ignore show, or, outside a repository, the
 files to a depth of four. A path that `protect` covers does not show. Type part of a
@@ -185,23 +195,37 @@ or an environment variable can set it too. Move with the arrow keys, type to fil
 toggle switches, `model_effort` and `theme` open a list of values, and `model` opens the model
 list. `/config <key>` shows one key and its allowed values, and `/config <key> <value>`
 changes it. The keys you can change are `model`, `model_effort`, `theme`, `sidebar`,
-`subagent`, `monty` and `todos`. The other keys are view only. A change applies to the
+`subagent`, `monty`, `todos` and `banner`. The other keys are view only. A change applies to the
 session and is saved to the config file, with its comments kept. With `--ephemeral-session`,
 a change to `model`, `model_effort`, `subagent`, `monty` or `todos` is saved and applies at the
-next start. A key that a profile or an option also sets keeps that value at the next
+next start. A change to `banner` always applies at the next start. A key that a profile or an option also sets keeps that value at the next
 start, and the notice says so.
+
+`/effort` opens a list of the reasoning efforts, and `/effort <level>` sets one. It is a short form
+of `/config model_effort`. A level that the provider does not support gives an error and leaves the
+agent as it was. A `chatgpt/` model does not take `max`.
 
 `/new`, `/fork`, `/resume <id>`, `/sessions`, `/help`, `/quit`.
 `/fork` copies the current session to a new id and continues there, so you can
 try another direction and `/resume` the original later. `/sessions` (or
 `--list-sessions --tree`) shows forks nested under their parents.
-`/btw <note>` during a run gives the agent a note without stopping the run. The note
-goes to the agent at its next model call, as a `user_note` block in the latest user
-message. The model reads it in each call after that too, and the saved conversation
-has it. A tool call in progress finishes first. The conversation shows the note with the
-state `waiting`, then `delivered`. A note that comes after the last model call of a run
-starts a new run as a prompt. Esc drops the waiting notes. With an idle agent, `/btw` is
-a normal prompt. A helper agent does not get the note.
+`/btw QUESTION` asks a side question about the conversation so far. The answer shows in
+a panel that Esc closes. The question and the answer stay out of
+the conversation and out of the saved session. It works during a run and does not stop
+the run. The request has the tool list of the agent, and the model gets the line
+`Answer briefly. Do not call tools.` A message that you type during a run waits in the
+queue. To change course, press Esc and send a new prompt.
+
+`/ponytail` asks the model for the smallest complete change. The model skips features that
+nobody asked for and reuses what the project has. Each reply ends with what it skipped and the
+risk that remains. The levels are `lite`, `full` and `ultra`. `/ponytail LEVEL` sets the level of the
+session, and the session saves it, so `/resume` and `/fork` bring it back. `/ponytail` alone
+turns the mode on at the default level, or at `full`, and shows the status when it is on.
+`/ponytail default LEVEL` or the `ponytail` key sets the level of new sessions. It is `off`
+by default. Sending `stop ponytail` or `normal mode` alone turns the mode off. The sidebar
+shows the level. A helper agent does not get the rules, but the main agent is told to pass
+them on in the task. The rules are in the system prompt. A toggle misses the prompt cache
+once. `contrib/skills/ponytail/` is the same idea as a skill and is optional.
 
 `/goal <condition>` sets a goal for the session, such as `all tests in buu-tui pass`, and
 starts the work. After each run, buu asks the model if the goal is met. If it is not, buu
@@ -246,6 +270,7 @@ instructions = "Extra text added to the system prompt."
 theme = "catppuccin-mocha"                         # interactive UI colours, see /theme
 sidebar = true                                     # false hides the sidebar
 banner = true                                      # false starts a session with no banner
+terminal = true                                    # false turns off the terminal panel (Ctrl-T)
 approval = "ask"                                   # or "off"
 subagent = true                                    # false removes the subagent tool
 monty = true                                       # false removes programmatic_tool_caller

@@ -1,13 +1,13 @@
 ---
 id: "0012"
 title: "send a note to the agent during a run"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-14"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as /btw."
 tags: ["driver", "tui"]
 ---
 
@@ -199,7 +199,9 @@ to a model call. To roll back, revert the commit.
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `eb2ffbc`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+RFC-0020 removed this feature. `/btw` now asks a side question, and the note queue, its hook and the `user_note` rule are gone.
 
 ## References
 

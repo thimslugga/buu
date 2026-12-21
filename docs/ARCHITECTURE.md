@@ -68,7 +68,8 @@ that users, scripts and editors depend on, and
 ```
 
 The crates depend on each other in one direction: `buu-config`, then `buu-lsp` and `buu-syntax`, then `buu-agent`,
-then `buu-tui` and `buu-acp`, then `buu-cli`.
+then `buu-tui` and `buu-acp`, then `buu-cli`. `buu-term` has no workspace dependency, and
+only `buu-tui` uses it.
 
 ---
 
@@ -127,6 +128,15 @@ Credentials come from the environment and are not part of the configuration.
   after 100 milliseconds, and a text with a NUL byte is not parsed.
 - **Depends on:** `tree-sitter` and the grammar crates. It has no async code and no
   Strands type.
+
+### `buu-term`
+
+- **Responsibility:** run a shell in a pseudo-terminal and model its screen.
+- **Exposes:** `Terminal` (start a program, write keys, resize, read the screen, scroll the
+  view, read the unread mark and the end of the program).
+- **Depends on:** `portable-pty` and `vt100`. A thread reads the output, and a callback
+  wakes the front end. It has no async code and no Strands type. The shell belongs to
+  the user: it runs outside the sandbox, the approvals and the `protect` list.
 
 ### `buu-agent`
 

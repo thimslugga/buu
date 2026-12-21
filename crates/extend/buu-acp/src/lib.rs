@@ -265,7 +265,7 @@ where
         mut events,
         cancel,
         task,
-        notes: _,
+        aside: _,
     } = service;
     let pump = {
         let tx = from_tx.clone();
@@ -497,10 +497,12 @@ fn on_event(sid: &str, session: &mut Session, ev: UiEvent) -> Vec<Value> {
         UiEvent::Usage { .. }
         | UiEvent::Notice { .. }
         | UiEvent::Setting { .. }
+        | UiEvent::Ponytail { .. }
         | UiEvent::Lsp { .. }
         | UiEvent::Goal { .. }
         | UiEvent::AutoPrompt { .. }
-        | UiEvent::NoteDelivered { .. }
+        | UiEvent::Aside { .. }
+        | UiEvent::AsideFailed { .. }
         | UiEvent::AgentSwitched { .. } => {
             return Vec::new();
         }

@@ -6,6 +6,7 @@ members = [
     "crates/core/buu-config",
     "crates/core/buu-lsp",
     "crates/core/buu-syntax",
+    "crates/core/buu-term",
     "crates/buu-agent",
     "crates/buu-tui",
     "crates/extend/buu-acp",
@@ -50,6 +51,7 @@ buu-agent = { path = "crates/buu-agent", default-features = false }
 buu-config = { path = "crates/core/buu-config" }
 buu-lsp = { path = "crates/core/buu-lsp" }
 buu-syntax = { path = "crates/core/buu-syntax", default-features = false }
+buu-term = { path = "crates/core/buu-term" }
 buu-tui = { path = "crates/buu-tui" }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
@@ -57,6 +59,7 @@ futures = "0.3.34"
 ignore = "0.4.35"
 ratatui = "0.30.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+portable-pty = "0.9.0"
 rig-core = { version = "0.47.2", default-features = false }
 rig-reqwest = { version = "0.47.2", default-features = false, features = ["rustls"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -77,6 +80,7 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-typescript = "0.23.2"
 unicode-width = "0.2.3"
 url = "2.5.9"
+vt100 = "0.18.1"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 insta = "1.49.0"
 proptest = "1.12.0"

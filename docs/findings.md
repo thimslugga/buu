@@ -35,6 +35,14 @@ Checked with a scripted model and a plugin that logs every hook.
   stream is `Background task dispatched`, the stream never shows the call's end, and the
   helper's answer reaches the parent later as an injected turn. `agent.stream` keeps
   going until that turn is done.
+- The app state of the agent (`Agent::app_state`) is part of the session snapshot
+  (`strands-0.1.0/src/agent/snapshot.rs`), so a value that buu stores there comes back with
+  `/resume`. buu keeps the ponytail level there under `ponytail`. `set_system_prompt` works
+  between two runs and reaches the next model call. A test covers a level that is set before
+  the first run.
+- The harness maps `effort` to the request fields of each provider and fails the build for a level that
+  the provider does not support. It ignores `effort` for a model instance. buu builds `chatgpt/` models
+  itself and maps the level to the `reasoning` field, and it refuses `max`.
 - A helper has its own stream. The parent's stream shows none of the helper's events.
 - A helper inherits the parent's plugins, interventions, tools and sandbox. The parent's
   hooks run in the helper too. It doesn't inherit the system prompt or the session.
@@ -104,7 +112,7 @@ successfully. Phase 0 exit check met. Creates `.agent/` in the working directory
 
 ## Injected blocks and context
 
-Read from `strands` 0.1.0 for `/btw`, and checked with a scripted model.
+Read from `strands` 0.1.0, and checked with a scripted model.
 
 - `ContextInjector` writes at most one `InjectedBlock` into a user message. Its render
   callback runs once for each user message, and the block stays in the conversation and
@@ -116,6 +124,24 @@ Read from `strands` 0.1.0 for `/btw`, and checked with a scripted model.
   reaches one model call.
 - A `BeforeModelCallEvent` hook can push a normal `Text` block into the latest user
   message with `event.agent_mut().messages_mut()`. The block reaches the request of that
-  call and of each call after it, and the session saves it. buu uses this for `/btw`.
+  call and of each call after it, and the session saves it. buu no longer uses this.
 - A plugin's `init_agent` runs for each agent, helper agents included. The first call is
   the main agent.
+
+## Side questions
+
+Checked for `/btw` with a scripted model.
+
+- `LocalAgent` exposes `messages()`, `system_prompt()`, `model()` and
+  `tool_registry()` to a `BeforeModelCallEvent` hook through `event.agent()`. A hook can
+  copy them, and the copy does not need the agent that the run uses.
+- `agent.model()` is an `Arc<dyn Model>`. A clone makes a request while the agent streams.
+  The scripted model gives its turns in the order of the requests, so a question during a
+  run takes the next turn. A real provider has no such shared script. A provider limit on
+  parallel requests was not tested.
+- The request keeps the tool list of the agent. A provider can refuse a history with tool
+  calls when the request defines no tools, so an empty list is not safe. The line
+  `Answer briefly. Do not call tools.` asks the model to answer with text, and a stop
+  reason other than the end of the turn gives an error in the panel.
+- A saved session with `user_note` blocks from the removed feature was not tried. The blocks
+  are text in the history, and no code reads them.

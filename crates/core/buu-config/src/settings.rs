@@ -38,6 +38,9 @@ pub enum Kind {
     Text,
 }
 
+/// The levels of `ponytail`, the mode that asks for the smallest complete change.
+pub const PONYTAIL: &[&str] = &["off", "lite", "full", "ultra"];
+
 /// The levels of `model_effort`.
 pub const EFFORTS: &[&str] = &[
     "auto", "off", "minimal", "low", "medium", "high", "xhigh", "max",
@@ -83,6 +86,9 @@ const KEYS: &[Key] = &[
     key("theme", "interface", Some(Kind::Text), "default"),
     key("sidebar", "interface", Some(Kind::Bool), "true"),
     key("banner", "interface", Some(Kind::Bool), "true"),
+    key("terminal", "interface", Some(Kind::Bool), "true"),
+    key("terminal_key", "interface", Some(Kind::Text), "ctrl-t"),
+    key("ponytail", "interface", Some(Kind::OneOf(PONYTAIL)), "off"),
     key("subagent", "tools", Some(Kind::Bool), "true"),
     key("monty", "tools", Some(Kind::Bool), "true"),
     key("todos", "tools", Some(Kind::Bool), "true"),
@@ -281,11 +287,14 @@ mod tests {
             theme: _,
             sidebar: _,
             banner: _,
+            terminal: _,
+            terminal_key: _,
+            ponytail: _,
             builtin_tools: _,
             description: _,
             lsp: _,
         } = Config::default();
-        assert_eq!(KEYS.len(), 21);
+        assert_eq!(KEYS.len(), 24);
         // Each key is a field: Config rejects an unknown one.
         for k in KEYS {
             let line = format!("{} = {}\n", k.name, sample(k));
@@ -297,10 +306,18 @@ mod tests {
         match k.name {
             "skills" | "sandbox_rw" | "protect" | "builtin_tools" => "[]",
             "lsp" => "{}",
-            "sandbox" | "sandbox_offline" | "sidebar" | "banner" | "subagent" | "monty"
-            | "todos" | "syntax" => "true",
+            "ponytail" => "\"full\"",
+            "sandbox" | "sandbox_offline" | "sidebar" | "banner" | "terminal" | "subagent"
+            | "monty" | "todos" | "syntax" => "true",
             _ => "\"x\"",
         }
+    }
+
+    #[test]
+    fn ponytail_takes_a_level_and_nothing_else() {
+        assert!(check("ponytail", "ultra").is_ok());
+        assert!(check("ponytail", "review").is_err());
+        assert!(check("ponytail", "true").is_err());
     }
 
     #[test]
@@ -322,7 +339,7 @@ mod tests {
         assert_eq!(row("sidebar").source, Source::Default);
         assert_eq!(row("protect").value, ".env, .git");
         assert!(row("protect").kind.is_none());
-        assert_eq!(rows.len(), 21);
+        assert_eq!(rows.len(), 24);
     }
 
     #[test]

@@ -72,6 +72,14 @@ pub struct Config {
     pub sidebar: Option<bool>,
     /// Start a new session of the interactive UI with a banner. On by default.
     pub banner: Option<bool>,
+    /// Offer the terminal panel of the interactive UI. On by default.
+    pub terminal: Option<bool>,
+    /// The key that shows and hides the terminal panel, such as `ctrl-t` (default),
+    /// `alt-t` or `f12`.
+    pub terminal_key: Option<String>,
+    /// The ponytail level for a new session: `off` (default), `lite`, `full` or `ultra`.
+    #[serde(deserialize_with = "ponytail_level")]
+    pub ponytail: Option<String>,
     /// Which of `read`, `write`, `edit` and `shell` the model gets. All four by default.
     pub builtin_tools: Option<Vec<String>>,
     /// What an agent profile is for. Shown when the profile starts.
@@ -79,6 +87,20 @@ pub struct Config {
     /// Language servers, by name. After a `write` or `edit`, buu adds their diagnostics
     /// to the tool result.
     pub lsp: std::collections::BTreeMap<String, LspServer>,
+}
+
+/// Reads the `ponytail` key and rejects a value that is not a level.
+fn ponytail_level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let value = Option::<String>::deserialize(d)?;
+    match value.as_deref() {
+        Some(v) if !crate::settings::PONYTAIL.contains(&v) => {
+            Err(serde::de::Error::custom(format!(
+                "ponytail must be one of {}",
+                crate::settings::PONYTAIL.join(", ")
+            )))
+        }
+        _ => Ok(value),
+    }
 }
 
 impl Config {
@@ -326,6 +348,18 @@ mod tests {
         assert_eq!(c.skills, [PathBuf::from("/s")]);
         assert_eq!(c.approval.as_deref(), Some("off"));
         assert_eq!(c.protect, [".env"]);
+    }
+
+    #[test]
+    fn ponytail_is_a_level_and_a_bad_value_is_an_error() {
+        let c = Config::parse("ponytail = \"ultra\"\n").unwrap();
+        assert_eq!(c.ponytail.as_deref(), Some("ultra"));
+        assert_eq!(Config::default().ponytail, None);
+        let e = Config::parse("ponytail = \"review\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("off, lite, full, ultra"), "{e}");
+        assert!(Config::parse("ponytail = true\n").is_err());
     }
 
     #[test]

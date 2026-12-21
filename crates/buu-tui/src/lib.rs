@@ -18,9 +18,12 @@ pub mod highlight;
 pub mod markdown;
 pub mod num;
 pub mod overlay;
+pub mod panel;
 pub mod picker;
 pub mod settings;
+pub mod shell;
 pub mod sidebar;
+pub mod termkey;
 pub mod text;
 pub mod theme;
 pub mod transcript;
@@ -83,15 +86,10 @@ pub enum Item {
     Notice(String),
     /// The banner at the start of a session.
     Banner(Box<banner::BannerInfo>),
-    /// A prompt that buu sent, not the user. `label` says why: `goal` or `btw`.
+    /// A prompt that buu sent, not the user. `label` says why, such as `goal`.
     Auto {
         label: String,
         text: String,
-    },
-    /// A note of the user to the agent during a run.
-    Note {
-        text: String,
-        state: NoteState,
     },
     Error(String),
 }
@@ -113,17 +111,6 @@ pub enum KeyOutcome {
         key: String,
         value: String,
     },
-}
-
-/// Where a note of `/btw` is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoteState {
-    /// In the queue. The agent has not taken it yet.
-    Waiting,
-    /// The agent took it into a model call.
-    Delivered,
-    /// A cancel dropped it.
-    Dropped,
 }
 
 /// The goal of `/goal` for the sidebar and for `/goal` with no argument.
@@ -201,6 +188,8 @@ pub struct App {
     pub skills: Vec<String>,
     /// The language servers that run, for the sidebar.
     pub lsp: Vec<String>,
+    /// The ponytail level of the session. The sidebar shows it unless it is `off`.
+    pub ponytail: String,
     /// The model's to-do list, for the sidebar.
     pub todos: Vec<Todo>,
     /// Name of the working directory, and its git branch.
@@ -210,6 +199,10 @@ pub struct App {
     pub catalog: Vec<ProviderModels>,
     /// The `/models` picker, when it is open.
     pub picker: Option<Overlay>,
+    /// The side question of `/btw`, when its panel is open.
+    pub aside: Option<panel::Aside>,
+    /// The terminal panel and its shell.
+    pub shell: shell::Shell,
     /// The banner, and what decides its form.
     pub banner: banner::BannerState,
     /// The goal of `/goal`, as the last event of the agent told it.
@@ -254,6 +247,9 @@ impl App {
             mcp: Vec::new(),
             skills: Vec::new(),
             lsp: Vec::new(),
+            ponytail: "off".into(),
+            aside: None,
+            shell: shell::Shell::default(),
             todos: Vec::new(),
             project: String::new(),
             branch: None,
@@ -287,42 +283,6 @@ impl App {
         self.touch(self.items.len() - 1);
     }
 
-    /// Records a prompt the user sent.
-    /// `/goal` with no argument: the goal, the turn count and the last reason.
-    /// A note of `/btw` typed during a run: it shows at once, waiting for a model call.
-    pub fn push_note(&mut self, text: String) {
-        self.push_item(Item::Note {
-            text,
-            state: NoteState::Waiting,
-        });
-        self.scroll = 0;
-    }
-
-    /// A cancel drops the notes that still wait.
-    fn drop_waiting_notes(&mut self) {
-        for at in 0..self.items.len() {
-            if let Item::Note { state, .. } = &mut self.items[at]
-                && *state == NoteState::Waiting
-            {
-                *state = NoteState::Dropped;
-                self.touch(at);
-            }
-        }
-    }
-
-    /// Moves the oldest waiting note with this text to `state`.
-    fn set_note_state(&mut self, text: &str, state: NoteState) {
-        let found = self.items.iter().position(
-            |item| matches!(item, Item::Note { text: t, state: NoteState::Waiting } if t == text),
-        );
-        if let Some(at) = found
-            && let Item::Note { state: s, .. } = &mut self.items[at]
-        {
-            *s = state;
-            self.touch(at);
-        }
-    }
-
     /// The project is the working directory, and its git branch.
     fn set_project(&mut self, cwd: &Path) {
         self.project = cwd
@@ -354,6 +314,50 @@ impl App {
         self.push_item(Item::Banner(Box::new(info)));
     }
 
+    /// Shows the terminal panel, or hides it. A notice says why when it cannot.
+    pub fn toggle_terminal(&mut self) {
+        if !self.shell.enabled {
+            self.notice("terminal is off: set `terminal = false` to true in the configuration");
+            return;
+        }
+        if let Err(e) = self.shell.toggle() {
+            self.notice(e);
+        }
+    }
+
+    /// After a draw: the panel size reaches the shell, and the end of the shell shows.
+    pub fn sync_terminal(&mut self) {
+        if let Some(notice) = self.shell.sync() {
+            self.notice(notice);
+        }
+    }
+
+    /// Pasted text goes to the shell while the panel is open. Otherwise it is dropped.
+    pub fn paste(&mut self, text: &str) {
+        if self.shell.is_open() {
+            self.shell.paste(text);
+        }
+    }
+
+    /// Opens the panel of a side question, in place of the one that is open.
+    pub fn start_aside(&mut self, question: String) {
+        self.aside = Some(panel::Aside::Thinking { question });
+    }
+
+    /// The answer to a side question. An answer for a question that is no longer in the
+    /// panel is dropped, as is one for a panel that the user closed.
+    fn finish_aside(&mut self, question: &str, answer: Result<String, String>) {
+        if self.aside.as_ref().map(panel::Aside::question) != Some(question) {
+            return;
+        }
+        let question = question.to_owned();
+        self.aside = Some(match answer {
+            Ok(text) => panel::Aside::Answer { question, text },
+            Err(error) => panel::Aside::Failed { question, error },
+        });
+    }
+
+    /// `/goal` with no argument: the goal, the turn count and the last reason.
     pub fn show_goal(&mut self) {
         let text = match &self.goal {
             None => "no goal. /goal <condition> sets one".to_owned(),
@@ -517,7 +521,6 @@ impl App {
             UiEvent::Cancelled => {
                 self.stop_running_calls("cancelled");
                 self.finish_run(true);
-                self.drop_waiting_notes();
                 self.push_item(Item::Notice("cancelled".into()));
             }
             UiEvent::Error { message } => {
@@ -528,6 +531,7 @@ impl App {
             UiEvent::Todos { items } => self.todos = items,
             UiEvent::Setting { key, value } => self.setting_applied(&key, &value),
             UiEvent::Lsp { servers } => self.lsp = servers,
+            UiEvent::Ponytail { level } => self.ponytail = level,
             UiEvent::Goal {
                 condition,
                 turns,
@@ -541,7 +545,10 @@ impl App {
                     reason,
                 });
             }
-            UiEvent::NoteDelivered { text } => self.set_note_state(&text, NoteState::Delivered),
+            UiEvent::Aside { question, text } => self.finish_aside(&question, Ok(text)),
+            UiEvent::AsideFailed { question, error } => {
+                self.finish_aside(&question, Err(error));
+            }
             UiEvent::AutoPrompt { label, text } => {
                 self.push_item(Item::Auto { label, text });
                 self.inflight += 1;
@@ -621,6 +628,15 @@ impl App {
                 _ => KeyOutcome::None,
             };
         }
+        // A shown shell takes each key. The toggle key hides it.
+        if self.shell.is_open() {
+            self.shell.key(key);
+            return KeyOutcome::None;
+        }
+        if self.shell.enabled && self.shell.binding.matches(&key) {
+            self.toggle_terminal();
+            return KeyOutcome::None;
+        }
         // The picker takes the keys after an approval, so Esc closes it and a run goes on.
         if let Some(p) = &mut self.picker {
             return match p.on_key(key) {
@@ -658,6 +674,10 @@ impl App {
     fn edit_key(&mut self, key: KeyEvent) -> KeyOutcome {
         if let Some(outcome) = self.config_key(key) {
             return outcome;
+        }
+        if self.aside.is_some() && key.code == KeyCode::Esc {
+            self.aside = None;
+            return KeyOutcome::None;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
@@ -981,7 +1001,15 @@ pub fn draw(f: &mut Frame, app: &App) {
     .areas(main);
 
     app.banner.area.set((main.width, area.height));
-    draw_conversation(f, conv, app);
+    if app.shell.is_open() {
+        let (top, panel) = shell::split(conv, area.height);
+        if top.height > 0 {
+            draw_conversation(f, top, app);
+        }
+        app.shell.draw(f, panel, t);
+    } else {
+        draw_conversation(f, conv, app);
+    }
 
     // The composer: input or approval prompt, in a frame that names the project
     // and the model.
@@ -1016,7 +1044,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         Paragraph::new(body[skip..].to_vec()).block(composer_frame(app, main.width, side_w > 0)),
         input,
     );
-    if app.approval.is_none() {
+    if app.approval.is_none() && !app.shell.is_open() {
         let row = cur.0.saturating_sub(skip);
         f.set_cursor_position(Position::new(
             input.x + 1 + PROMPT_W + num::cells(cur.1),
@@ -1036,6 +1064,9 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
     if let Some(p) = &app.picker {
         p.draw(f, conv, t);
+    }
+    if let Some(a) = &app.aside {
+        a.draw(f, conv, t);
     }
 }
 
@@ -1115,6 +1146,12 @@ fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
         None => left.push(Span::raw(" ")),
     }
     let mut right = format!(" {} · {}", app.model, app.session);
+    // The hint is at the right of the top edge. The working label is at the left.
+    if app.shell.enabled && width >= 60 {
+        let mark = if app.shell.unread { " *" } else { "" };
+        let hint = format!(" {} terminal{mark} ", app.shell.label);
+        block = block.title_top(Line::styled(hint, dim).right_aligned());
+    }
     // The sidebar shows the context use. Without it, the frame does.
     if let (false, Some(win)) = (sidebar, app.stats.window.filter(|w| *w > 0)) {
         let _ = write!(
@@ -1150,7 +1187,11 @@ impl TerminalGuard {
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let _ = crossterm::execute!(std::io::stdout(), crossterm::terminal::LeaveAlternateScreen);
+        let _ = crossterm::execute!(
+            std::io::stdout(),
+            crossterm::event::DisableBracketedPaste,
+            crossterm::terminal::LeaveAlternateScreen
+        );
         let _ = crossterm::terminal::disable_raw_mode();
     }
 }
@@ -1181,6 +1222,8 @@ pub struct Options {
     pub protect: buu_agent::protect::Protect,
     /// Start a session with the banner.
     pub banner: bool,
+    /// The key of the terminal panel, such as `ctrl-t`. `None` turns the panel off.
+    pub terminal: Option<String>,
     /// The version that the banner shows.
     pub version: String,
 }
@@ -1199,6 +1242,9 @@ fn act(
     };
     match action {
         Action::Prompt(p) => {
+            if app.deactivates(&p) {
+                send(Command::Ponytail(buu_agent::ponytail::Level::Off));
+            }
             app.push_user(p.clone());
             send(Command::Prompt(p));
         }
@@ -1239,13 +1285,10 @@ fn act(
             }
         }
         Action::Theme(name) => app.set_theme(name.as_deref()),
-        Action::Note(text) if app.running() => {
-            app.push_note(text.clone());
-            svc.notes.push(text);
-        }
-        Action::Note(text) => {
-            app.push_user(text.clone());
-            send(Command::Prompt(text));
+        Action::Terminal => app.toggle_terminal(),
+        Action::Aside(question) => {
+            app.start_aside(question.clone());
+            svc.aside.ask(question);
         }
         Action::Goal(goal) => match goal {
             commands::GoalAction::Set(condition) => send(Command::Goal(Some(condition))),
@@ -1265,6 +1308,17 @@ fn act(
             value: Some(value),
         } => {
             if let Some(command) = app.change(&key, &value) {
+                send(command);
+            }
+        }
+        Action::Effort(None) => app.open_effort(),
+        Action::Effort(Some(level)) => {
+            if let Some(command) = app.change("model_effort", &level) {
+                send(command);
+            }
+        }
+        Action::Ponytail(action) => {
+            if let Some(command) = app.ponytail_command(action) {
                 send(command);
             }
         }
@@ -1302,25 +1356,13 @@ fn forward(app: &mut App, svc: &Service, choice: KeyOutcome) {
     }
 }
 
-/// Runs the interactive UI until the user quits.
-///
-/// # Errors
-///
-/// Returns an I/O error when the terminal cannot be set up or drawn to.
-pub async fn run(
-    mut svc: Service,
-    mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
+/// The app that `opts` describes, with the prompt to send first, the directory of the
+/// saved sessions and the paths that `@` does not list.
+fn new_app(
     opts: Options,
-) -> std::io::Result<()> {
-    let _guard = TerminalGuard::enter()?;
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let _ = crossterm::execute!(std::io::stdout(), crossterm::terminal::LeaveAlternateScreen);
-        let _ = crossterm::terminal::disable_raw_mode();
-        prev(info);
-    }));
-    let mut terminal =
-        ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
+    binding: Option<termkey::Binding>,
+    cwd: &Path,
+) -> (App, Option<String>, PathBuf, buu_agent::protect::Protect) {
     let Options {
         model,
         session,
@@ -1339,8 +1381,8 @@ pub async fn run(
         protect,
         banner,
         version,
+        terminal: terminal_key,
     } = opts;
-    let cwd = std::env::current_dir().unwrap_or_default();
     let mut app = App::new(model, session);
     app.theme = theme;
     app.show_sidebar = sidebar;
@@ -1348,13 +1390,95 @@ pub async fn run(
     app.skills = skills;
     app.commands = command_dirs;
     app.config = settings::ConfigState::new(settings, config_path, ephemeral_session, agent);
-    app.set_project(&cwd);
+    app.set_project(cwd);
+    app.shell.configure(binding, terminal_key.as_deref(), cwd);
     app.catalog = models::builtin(&models::Env::from_process());
     app.start_banner(banner, version);
-    let (lookup_tx, mut lookup_rx) = mpsc::unbounded_channel();
     for note in notices {
         app.notice(note);
     }
+    (app, initial_prompt, session_root, protect)
+}
+
+/// Carries out what a key press asked for.
+fn on_outcome(
+    app: &mut App,
+    svc: &Service,
+    outcome: KeyOutcome,
+    pending_reply: &mut Option<tokio::sync::oneshot::Sender<bool>>,
+    session_root: &Path,
+    lookup: &mpsc::UnboundedSender<Vec<ProviderModels>>,
+) {
+    match outcome {
+        KeyOutcome::None => {}
+        KeyOutcome::Quit => app.quit = true,
+        KeyOutcome::Cancel => svc.cancel.notify_one(),
+        KeyOutcome::Approve(yes) => {
+            app.approval = None;
+            if let Some(r) = pending_reply.take() {
+                let _ = r.send(yes);
+            }
+        }
+        KeyOutcome::Submit(line) => {
+            let action = commands::parse(&line, &app.commands);
+            act(app, svc, action, session_root, lookup);
+        }
+        choice => forward(app, svc, choice),
+    }
+}
+
+/// Turns bracketed paste on or off when the wish differs from `current`.
+fn set_paste_mode(current: &mut bool, want: bool) -> std::io::Result<()> {
+    if *current != want {
+        *current = want;
+        if want {
+            crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste)?;
+        } else {
+            crossterm::execute!(std::io::stdout(), crossterm::event::DisableBracketedPaste)?;
+        }
+    }
+    Ok(())
+}
+
+/// Runs the interactive UI until the user quits.
+///
+/// # Errors
+///
+/// Returns an I/O error when the terminal cannot be set up or drawn to.
+pub async fn run(
+    mut svc: Service,
+    mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
+    opts: Options,
+) -> std::io::Result<()> {
+    let binding = opts
+        .terminal
+        .as_deref()
+        .map(termkey::Binding::parse)
+        .transpose()
+        .map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("terminal_key: {e}"),
+            )
+        })?;
+    let _guard = TerminalGuard::enter()?;
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = crossterm::execute!(
+            std::io::stdout(),
+            crossterm::event::DisableBracketedPaste,
+            crossterm::terminal::LeaveAlternateScreen
+        );
+        let _ = crossterm::terminal::disable_raw_mode();
+        prev(info);
+    }));
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (mut app, initial_prompt, session_root, protect) = new_app(opts, binding, &cwd);
+    let wake = app.shell.wake.clone();
+    let mut paste_mode = false;
+    let (lookup_tx, mut lookup_rx) = mpsc::unbounded_channel();
     let (index_tx, mut index_rx) = mpsc::unbounded_channel();
     let mut keys = EventStream::new();
     let mut pending_reply: Option<tokio::sync::oneshot::Sender<bool>> = None;
@@ -1375,23 +1499,18 @@ pub async fn run(
             });
         }
         terminal.draw(|f| draw(f, &app))?;
+        app.sync_terminal();
+        // Bracketed paste is on only while the panel is open: the shell asks for it.
+        set_paste_mode(&mut paste_mode, app.shell.is_open())?;
         tokio::select! {
             Some(Ok(ev)) = keys.next() => {
-                let Event::Key(key) = ev else { continue };
-                match app.on_key(key) {
-                    KeyOutcome::None => {}
-                    KeyOutcome::Quit => app.quit = true,
-                    KeyOutcome::Cancel => svc.cancel.notify_one(),
-                    KeyOutcome::Approve(yes) => {
-                        app.approval = None;
-                        if let Some(r) = pending_reply.take() { let _ = r.send(yes); }
-                    }
-                    KeyOutcome::Submit(line) => {
-                        let action = commands::parse(&line, &app.commands);
-                        act(&mut app, &svc, action, &session_root, &lookup_tx);
-                    }
-                    choice => forward(&mut app, &svc, choice),
+                if let Event::Paste(text) = &ev {
+                    app.paste(text);
+                    continue;
                 }
+                let Event::Key(key) = ev else { continue };
+                let outcome = app.on_key(key);
+                on_outcome(&mut app, &svc, outcome, &mut pending_reply, &session_root, &lookup_tx);
             }
             Some(ev) = svc.events.recv() => {
                 // A run may have switched the branch.
@@ -1406,6 +1525,7 @@ pub async fn run(
                 pending_reply = Some(req.reply);
                 app.approval = Some(req.prompt);
             }
+            () = wake.notified() => {}
             _ = tick.tick(), if app.running() => app.frame = app.frame.wrapping_add(1),
         }
     }
@@ -1688,35 +1808,214 @@ mod tests {
         assert!(matches!(app.items.last(), Some(Item::Notice(n)) if n.starts_with("no goal")));
     }
 
-    #[test]
-    fn a_note_shows_waiting_then_delivered_and_a_cancel_drops_the_rest() {
+    fn shell_app(program: &str, args: &[&str]) -> App {
         let mut app = App::new("m".into(), "s".into());
-        app.push_user("work".into());
-        app.push_note("use staging".into());
-        app.push_note("be quick".into());
-        let shown = screen(&app, 100, 30);
-        assert!(shown.contains("btw › use staging  (waiting)"), "{shown}");
-        app.apply_event(UiEvent::NoteDelivered {
-            text: "use staging".into(),
-        });
-        let shown = screen(&app, 100, 30);
-        assert!(shown.contains("use staging  (delivered)"), "{shown}");
-        assert!(shown.contains("be quick  (waiting)"), "{shown}");
-        app.apply_event(UiEvent::Cancelled);
-        let shown = screen(&app, 100, 30);
-        assert!(shown.contains("use staging  (delivered)"), "{shown}");
-        assert!(shown.contains("be quick  (dropped)"), "{shown}");
+        app.shell.program = (
+            program.into(),
+            args.iter().map(|a| (*a).to_owned()).collect(),
+        );
+        app.shell.cwd = std::env::current_dir().unwrap_or_default();
+        app
+    }
+
+    /// Draws until `cond` holds for the screen, for at most five seconds.
+    fn draw_until(app: &mut App, cond: impl Fn(&str) -> bool) -> String {
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            let shown = screen(app, 100, 30);
+            app.sync_terminal();
+            if cond(&shown) || Instant::now() > end {
+                return shown;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
-    fn a_prompt_for_late_notes_has_the_btw_label_and_counts_as_a_run() {
+    fn the_terminal_key_shows_the_shell_and_hides_it_again() {
+        let mut app = shell_app("sh", &["-c", "printf hello; sleep 5"]);
+        app.push_user("work".into());
+        assert_eq!(app.on_key(ctrl('t')), KeyOutcome::None);
+        assert!(app.shell.is_open());
+        let shown = draw_until(&mut app, |s| s.contains("hello"));
+        assert!(
+            shown.contains("hello") && shown.contains("terminal"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("work"),
+            "the conversation stays above: {shown}"
+        );
+        assert_eq!(app.on_key(ctrl('t')), KeyOutcome::None);
+        assert!(!app.shell.is_open());
+        assert!(!screen(&app, 100, 30).contains("hello"));
+    }
+
+    #[test]
+    fn a_shown_shell_takes_the_keys_except_the_toggle() {
+        let mut app = shell_app("cat", &[]);
+        app.on_key(ctrl('t'));
+        screen(&app, 100, 30);
+        app.sync_terminal();
+        type_str(&mut app, "typed");
+        app.on_key(key(KeyCode::Enter));
+        let shown = draw_until(&mut app, |s| s.matches("typed").count() >= 2);
+        assert_eq!(app.input, "", "the input box got no key");
+        assert!(shown.matches("typed").count() >= 2, "{shown}");
+        // Ctrl-C goes to the shell, which ends cat, and Esc does not cancel a run.
+        app.push_user("work".into());
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::None);
+        assert_eq!(app.on_key(ctrl('c')), KeyOutcome::None);
+    }
+
+    #[test]
+    fn a_shell_that_ends_closes_the_panel_and_the_next_show_starts_a_new_one() {
+        let mut app = shell_app("sh", &["-c", "exit 0"]);
+        app.on_key(ctrl('t'));
+        let end = Instant::now() + Duration::from_secs(5);
+        while app.shell.is_open() && Instant::now() < end {
+            screen(&app, 100, 30);
+            app.sync_terminal();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!app.shell.is_open());
+        assert!(
+            matches!(app.items.last(), Some(Item::Notice(n)) if n == "terminal: the shell ended"),
+            "{:?}",
+            app.items.last()
+        );
+        app.shell.program = (
+            "sh".into(),
+            vec!["-c".into(), "printf again; sleep 5".into()],
+        );
+        app.on_key(ctrl('t'));
+        let shown = draw_until(&mut app, |s| s.contains("again"));
+        assert!(shown.contains("again"), "{shown}");
+    }
+
+    #[test]
+    fn output_while_the_panel_is_hidden_sets_the_mark_in_the_hint() {
+        let mut app = shell_app("sh", &["-c", "sleep 0.3; printf late; sleep 5"]);
+        app.on_key(ctrl('t'));
+        screen(&app, 100, 30);
+        app.sync_terminal();
+        app.on_key(ctrl('t'));
+        assert!(!app.shell.unread);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !app.shell.unread && Instant::now() < end {
+            app.sync_terminal();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(app.shell.unread);
+        assert!(screen(&app, 100, 30).contains("ctrl-t terminal *"));
+        app.on_key(ctrl('t'));
+        assert!(!app.shell.unread);
+    }
+
+    #[test]
+    fn the_hint_names_the_key_and_a_disabled_terminal_says_so() {
         let mut app = App::new("m".into(), "s".into());
-        app.apply_event(UiEvent::AutoPrompt {
-            label: "btw".into(),
-            text: "one more thing".into(),
+        assert!(screen(&app, 100, 30).contains("ctrl-t terminal"));
+        app.shell.enabled = false;
+        assert!(!screen(&app, 100, 30).contains("terminal"));
+        // The key is the toggle only while the feature is on.
+        assert_eq!(app.on_key(ctrl('t')), KeyOutcome::None);
+        assert!(!app.shell.is_open());
+        app.toggle_terminal();
+        assert!(
+            matches!(app.items.last(), Some(Item::Notice(n)) if n.contains("terminal = false"))
+        );
+    }
+
+    #[test]
+    fn a_shell_that_cannot_start_gives_a_notice() {
+        let mut app = shell_app("/no/such/shell", &[]);
+        app.toggle_terminal();
+        assert!(!app.shell.is_open());
+        assert!(matches!(app.items.last(), Some(Item::Notice(n)) if n.starts_with("terminal:")));
+    }
+
+    #[test]
+    fn the_panel_takes_sixty_percent_or_the_whole_area_on_a_small_screen() {
+        let conv = ratatui::layout::Rect::new(0, 0, 80, 40);
+        let (top, panel) = shell::split(conv, 50);
+        assert_eq!((top.height, panel.height), (16, 24));
+        assert_eq!(panel.y, 16);
+        let conv = ratatui::layout::Rect::new(0, 0, 80, 18);
+        let (top, panel) = shell::split(conv, 23);
+        assert_eq!((top.height, panel.height), (0, 18));
+    }
+
+    #[test]
+    fn paste_goes_to_the_shell_as_lines() {
+        let mut app = shell_app("cat", &[]);
+        app.on_key(ctrl('t'));
+        screen(&app, 100, 30);
+        app.sync_terminal();
+        app.paste("pasted\n");
+        let shown = draw_until(&mut app, |s| s.matches("pasted").count() >= 2);
+        assert!(shown.matches("pasted").count() >= 2, "{shown}");
+    }
+
+    #[test]
+    fn a_side_question_shows_in_a_panel_that_esc_closes() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("work".into());
+        app.start_aside("what is -m?".into());
+        let shown = screen(&app, 100, 30);
+        assert!(
+            shown.contains("what is -m?") && shown.contains("thinking"),
+            "{shown}"
+        );
+        app.apply_event(UiEvent::Aside {
+            question: "what is -m?".into(),
+            text: "A flag that sets the mode.".into(),
         });
-        assert_eq!(app.inflight, 1);
-        assert!(screen(&app, 100, 30).contains("btw › one more thing"));
+        let shown = screen(&app, 100, 30);
+        assert!(shown.contains("A flag that sets the mode."), "{shown}");
+        assert!(!shown.contains("thinking"), "{shown}");
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::None);
+        assert!(!screen(&app, 100, 30).contains("A flag that sets the mode."));
+        assert_eq!(app.items.len(), 1, "the answer is not in the conversation");
+    }
+
+    #[test]
+    fn a_failed_side_question_shows_the_error_in_the_panel() {
+        let mut app = App::new("m".into(), "s".into());
+        app.start_aside("why?".into());
+        app.apply_event(UiEvent::AsideFailed {
+            question: "why?".into(),
+            error: "the answer failed (provider down)".into(),
+        });
+        let shown = screen(&app, 100, 30);
+        assert!(shown.contains("provider down"), "{shown}");
+        assert_eq!(app.items.len(), 0);
+    }
+
+    #[test]
+    fn esc_closes_the_panel_before_it_cancels_a_run() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("work".into());
+        app.start_aside("q".into());
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::None);
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::Cancel);
+    }
+
+    #[test]
+    fn a_second_side_question_replaces_the_panel_and_a_late_answer_is_dropped() {
+        let mut app = App::new("m".into(), "s".into());
+        app.start_aside("first".into());
+        app.start_aside("second".into());
+        app.apply_event(UiEvent::Aside {
+            question: "first".into(),
+            text: "old answer".into(),
+        });
+        let shown = screen(&app, 100, 30);
+        assert!(!shown.contains("old answer"), "{shown}");
+        assert!(
+            shown.contains("second") && shown.contains("thinking"),
+            "{shown}"
+        );
     }
 
     fn banner_app(enabled: bool) -> App {
@@ -2317,6 +2616,21 @@ mod tests {
         app.on_key(key(KeyCode::Home));
         app.on_key(key(KeyCode::End));
         assert_eq!((app.cursor, app.scroll), (3, 4));
+    }
+
+    #[test]
+    fn the_sidebar_shows_the_ponytail_level_unless_it_is_off() {
+        let mut app = App::new("anthropic/x".into(), "abcd1234".into());
+        app.apply_event(UiEvent::Ponytail {
+            level: "ultra".into(),
+        });
+        let s = screen(&app, 120, 30);
+        assert!(s.contains("Ponytail") && s.contains("ultra"), "{s}");
+        app.apply_event(UiEvent::Ponytail {
+            level: "off".into(),
+        });
+        let s = screen(&app, 120, 30);
+        assert!(!s.contains("Ponytail"), "{s}");
     }
 
     #[test]

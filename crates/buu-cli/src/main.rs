@@ -102,6 +102,25 @@ fn is_yes(answer: &str) -> bool {
     )
 }
 
+/// Whether a new session starts with the banner. A session that comes back has a
+/// conversation that fills the screen.
+fn show_banner(cfg: &config::Config, cli: &Cli) -> bool {
+    cfg.banner.unwrap_or(true) && !cli.continue_last && cli.resume.is_none()
+}
+
+/// The key of the terminal panel, or `None` when `terminal = false` turns it off.
+fn terminal_key(cfg: &config::Config) -> Option<String> {
+    cfg.terminal.unwrap_or(true).then(|| {
+        cfg.terminal_key
+            .clone()
+            .unwrap_or_else(|| "ctrl-t".to_owned())
+    })
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the one place that builds each mode from the options and the configuration"
+)]
 async fn run(cli: Cli) -> i32 {
     if let Some(code) = account_command(&cli).await {
         return code;
@@ -110,7 +129,6 @@ async fn run(cli: Cli) -> i32 {
         Ok(c) => c,
         Err(code) => return code,
     };
-
     let session_root = sessions::default_dir();
     if cli.list_sessions {
         list_sessions(&session_root, cli.tree);
@@ -192,8 +210,8 @@ async fn run(cli: Cli) -> i32 {
                 agent: cli.agent.clone(),
                 config_path: config_file(&cli),
                 ephemeral_session: cli.ephemeral_session,
-                // A session that comes back has a conversation that fills the screen.
-                banner: cfg.banner.unwrap_or(true) && !cli.continue_last && cli.resume.is_none(),
+                banner: show_banner(&cfg, &cli),
+                terminal: terminal_key(&cfg),
                 version: env!("CARGO_PKG_VERSION").to_owned(),
                 protect: buu_agent::protect::Protect::new(
                     cfg.protect.clone(),
@@ -271,9 +289,21 @@ fn driver_options(
         subagent: cfg.subagent.unwrap_or(true),
         monty: cfg.monty.unwrap_or(true),
         todos: cfg.todos.unwrap_or(true),
+        ponytail: ponytail_level(cfg)?,
         builtin_tools: tools_for(cfg),
         extensions: extensions(cli, cfg)?,
         ..Default::default()
+    })
+}
+
+/// The default ponytail level of the config. The config parser has checked the value.
+fn ponytail_level(cfg: &Config) -> Result<buu_agent::ponytail::Level, i32> {
+    let Some(name) = cfg.ponytail.as_deref() else {
+        return Ok(buu_agent::ponytail::Level::Off);
+    };
+    buu_agent::ponytail::Level::parse(name).ok_or_else(|| {
+        report(format_args!("ponytail: unknown level {name}"));
+        exit::USAGE
     })
 }
 

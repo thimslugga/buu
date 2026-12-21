@@ -7,8 +7,8 @@ use std::sync::Arc;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
+use crate::aside::Aside;
 use crate::driver::{AgentDriver, DriverOptions, UiEvent};
-use crate::notes::Notes;
 
 /// What a front end shows about an agent profile that was just applied.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -57,6 +57,8 @@ pub enum Command {
     Set { key: String, value: String },
     /// Set the goal and start the work, or remove the goal with `None`.
     Goal(Option<String>),
+    /// Set the ponytail level of the session.
+    Ponytail(crate::ponytail::Level),
     /// Flush and stop the task.
     Shutdown,
 }
@@ -69,9 +71,8 @@ pub struct Service {
     pub events: mpsc::UnboundedReceiver<UiEvent>,
     /// Cancels the current run and drops queued prompts.
     pub cancel: Arc<Notify>,
-    /// Notes for the running agent. Push to it during a run: a note reaches the agent at
-    /// its next model call.
-    pub notes: Notes,
+    /// Side questions. They run beside the agent, so one works during a run.
+    pub aside: Aside,
     /// Finishes after `Command::Shutdown`.
     pub task: JoinHandle<()>,
 }
@@ -115,13 +116,16 @@ struct Worker {
     /// Commands taken from the channel that wait for their turn.
     pending: VecDeque<Command>,
     goal: Option<Goal>,
+    /// The ponytail level that the front end knows. A front end starts at `off`.
+    shown: crate::ponytail::Level,
 }
 
 fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
     let (cmd_tx, commands) = mpsc::unbounded_channel::<Command>();
     let (events, ev_rx) = mpsc::unbounded_channel::<UiEvent>();
     let cancel = driver.cancel_handle();
-    let notes = driver.notes();
+    let snapshot = driver.aside_snapshot();
+    let aside = Aside::new(snapshot, &events);
     let worker = Worker {
         driver,
         loader,
@@ -130,12 +134,13 @@ fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
         cancel: cancel.clone(),
         pending: VecDeque::new(),
         goal: None,
+        shown: crate::ponytail::Level::Off,
     };
     Service {
         commands: cmd_tx,
         events: ev_rx,
         cancel,
-        notes,
+        aside,
         task: tokio::spawn(worker.run()),
     }
 }
@@ -143,6 +148,8 @@ fn start(driver: AgentDriver, loader: Option<Loader>) -> Service {
 impl Worker {
     async fn run(mut self) {
         self.search_notice();
+        self.show_ponytail();
+        self.driver.refresh_aside();
         loop {
             let cmd = match self.pending.pop_front() {
                 Some(c) => c,
@@ -155,8 +162,21 @@ impl Worker {
                 break;
             }
             self.handle(cmd).await;
+            self.show_ponytail();
+            self.driver.refresh_aside();
         }
         let _ = self.driver.shutdown().await;
+    }
+
+    /// Tells the front end the ponytail level when it is not the one it knows.
+    fn show_ponytail(&mut self) {
+        let level = self.driver.ponytail();
+        if self.shown != level {
+            self.shown = level;
+            self.send(UiEvent::Ponytail {
+                level: level.as_str().to_owned(),
+            });
+        }
     }
 
     fn send(&self, event: UiEvent) {
@@ -225,6 +245,10 @@ impl Worker {
                 Ok(()) => self.send(UiEvent::Setting { key, value }),
                 Err(e) => self.notice(format!("{key}: change failed: {e}")),
             },
+            Command::Ponytail(level) => match self.driver.set_ponytail(level) {
+                Ok(()) => self.notice(format!("Ponytail mode set to {level}.")),
+                Err(e) => self.notice(format!("ponytail: change failed: {e}")),
+            },
             Command::Shutdown => {}
         }
     }
@@ -272,32 +296,7 @@ impl Worker {
             self.take_queued();
             self.pending.retain(|c| !matches!(c, Command::Prompt(_)));
         }
-        self.settle_notes(end);
         end
-    }
-
-    /// After a run: a note that came too late for a model call becomes a prompt of its own
-    /// at the front of the queue. A cancel drops the waiting notes.
-    fn settle_notes(&mut self, end: RunEnd) {
-        let waiting = self.driver.notes().drain();
-        if waiting.is_empty() {
-            return;
-        }
-        if end == RunEnd::Cancelled {
-            let n = waiting.len();
-            let what = if n == 1 { "note" } else { "notes" };
-            self.notice(format!("dropped {n} waiting {what}"));
-            return;
-        }
-        for note in &waiting {
-            self.send(UiEvent::NoteDelivered { text: note.clone() });
-        }
-        let text = waiting.join("\n\n");
-        self.send(UiEvent::AutoPrompt {
-            label: "btw".into(),
-            text: text.clone(),
-        });
-        self.pending.push_front(Command::Prompt(text));
     }
 
     /// Moves the commands that wait in the channel to `pending`.

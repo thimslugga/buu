@@ -1097,6 +1097,83 @@ async fn a_resumed_session_uses_the_instructions_of_the_new_run() {
 }
 
 #[tokio::test]
+async fn the_ponytail_level_changes_the_prompt_of_the_next_run() {
+    use buu_agent::ponytail::Level;
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("one"),
+        MockTurn::text("two"),
+        MockTurn::text("three"),
+    ]));
+    let mut driver = AgentDriver::new(opts(&model)).await.unwrap();
+    assert_eq!(driver.ponytail(), Level::Off);
+    collect(&mut driver, "first").await;
+    driver.set_ponytail(Level::Ultra).unwrap();
+    collect(&mut driver, "second").await;
+    driver.set_ponytail(Level::Off).unwrap();
+    collect(&mut driver, "third").await;
+    let seen: Vec<String> = model.requests().iter().map(|r| format!("{r:?}")).collect();
+    assert!(!seen[0].contains("lazy senior developer"), "{}", seen[0]);
+    assert!(seen[1].contains("lazy senior developer"), "{}", seen[1]);
+    assert!(seen[1].contains("push back"), "{}", seen[1]);
+    assert!(!seen[2].contains("lazy senior developer"), "{}", seen[2]);
+    assert!(seen[2].contains("second"), "the conversation was lost");
+}
+
+#[tokio::test]
+async fn the_service_sets_and_reports_the_ponytail_level() {
+    use buu_agent::ponytail::Level;
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("one")]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::Ponytail(Level::Ultra)).unwrap();
+    svc.commands.send(Command::Prompt("go".into())).unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    let shown: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            UiEvent::Ponytail { level } => Some(level.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, ["ultra"], "{events:?}");
+    assert!(events.iter().any(
+        |e| matches!(e, UiEvent::Notice { message } if message == "Ponytail mode set to ultra.")
+    ));
+    assert!(format!("{:?}", model.requests()[0]).contains("push back"));
+}
+
+#[tokio::test]
+async fn a_resumed_session_brings_back_its_ponytail_level() {
+    use buu_agent::ponytail::Level;
+    let dir = tempfile::tempdir().unwrap();
+    let start = |model: &Arc<MockModel>, level| DriverOptions {
+        sessions: true,
+        session_dir: Some(dir.path().to_path_buf()),
+        session_id: Some("s1".into()),
+        ponytail: level,
+        ..opts(model)
+    };
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("one")]));
+    let mut driver = AgentDriver::new(start(&model, Level::Off)).await.unwrap();
+    driver.set_ponytail(Level::Lite).unwrap();
+    collect(&mut driver, "first").await;
+    driver.shutdown().await.unwrap();
+    let first = format!("{:?}", model.requests()[0]);
+    assert!(
+        first.contains("Name the smaller option"),
+        "a level set before the first run: {first}"
+    );
+
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("two")]));
+    let mut driver = AgentDriver::new(start(&model, Level::Off)).await.unwrap();
+    assert_eq!(driver.ponytail(), Level::Lite);
+    collect(&mut driver, "second").await;
+    driver.shutdown().await.unwrap();
+    let seen = format!("{:?}", model.requests()[0]);
+    assert!(seen.contains("Name the smaller option"), "{seen}");
+}
+
+#[tokio::test]
 async fn export_writes_the_conversation_once_and_reports_each_failure() {
     let dir = tempfile::tempdir().unwrap();
     let model = Arc::new(MockModel::from_turns([
@@ -1334,125 +1411,18 @@ async fn clearing_the_goal_or_starting_a_session_removes_it() {
     }
 }
 
-fn notes_of(events: &[UiEvent]) -> Vec<String> {
+fn asides_of(events: &[UiEvent]) -> Vec<(String, String)> {
     events
         .iter()
         .filter_map(|e| match e {
-            UiEvent::NoteDelivered { text } => Some(text.clone()),
+            UiEvent::Aside { question, text } => Some((question.clone(), text.clone())),
             _ => None,
         })
         .collect()
 }
 
-/// A run with one slow tool call, and the model calls that the scripted model got.
-async fn slow_tool_run(
-    notes_during: &[&str],
-    after_run: &[&str],
-) -> (Arc<MockModel>, Vec<UiEvent>) {
-    let model = Arc::new(MockModel::from_turns([
-        tool_turn("t1", "shell", json!({"command": "sleep 1"})),
-        MockTurn::text("done"),
-        MockTurn::text("handled the late note"),
-    ]));
-    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
-    svc.commands.send(Command::Prompt("work".into())).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    for note in notes_during {
-        svc.notes.push((*note).to_owned());
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-    for note in after_run {
-        svc.notes.push((*note).to_owned());
-    }
-    svc.commands.send(Command::Shutdown).unwrap();
-    let events = drain(&mut svc).await;
-    (model, events)
-}
-
 #[tokio::test]
-async fn a_note_during_a_tool_call_is_in_the_next_model_call() {
-    let (model, events) = slow_tool_run(&["use staging", "and be quick"], &[]).await;
-    let requests = model.requests();
-    assert_eq!(requests.len(), 2, "{events:?}");
-    let first = format!("{:?}", requests[0]);
-    assert!(!first.contains("<user_note>"), "{first}");
-    let second = format!("{:?}", requests[1]);
-    assert!(
-        second.contains("<user_note>\\nuse staging\\n</user_note>"),
-        "{second}"
-    );
-    assert!(
-        second.contains("and be quick"),
-        "both notes arrive in one call"
-    );
-    assert_eq!(notes_of(&events), ["use staging", "and be quick"]);
-}
-
-#[tokio::test]
-async fn a_note_stays_in_the_input_of_the_later_model_calls() {
-    let model = Arc::new(MockModel::from_turns([
-        tool_turn("t1", "shell", json!({"command": "sleep 1"})),
-        tool_turn("t2", "shell", json!({"command": "echo again"})),
-        MockTurn::text("done"),
-    ]));
-    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
-    svc.commands.send(Command::Prompt("work".into())).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    svc.notes.push("keep to staging".into());
-    svc.commands.send(Command::Shutdown).unwrap();
-    drain(&mut svc).await;
-    let requests = model.requests();
-    assert_eq!(requests.len(), 3);
-    for (n, request) in requests.iter().enumerate().skip(1) {
-        let text = format!("{request:?}");
-        assert!(
-            text.contains("<user_note>\\nkeep to staging"),
-            "call {n}: {text}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_note_that_comes_after_the_last_model_call_becomes_a_prompt() {
-    let model = Arc::new(MockModel::from_turns([
-        MockTurn::text("done").with_delay(std::time::Duration::from_millis(800)),
-        MockTurn::text("handled the late note"),
-    ]));
-    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
-    svc.commands.send(Command::Prompt("work".into())).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    svc.notes.push("one more thing".into());
-    svc.commands.send(Command::Shutdown).unwrap();
-    let events = drain(&mut svc).await;
-    let requests = model.requests();
-    assert_eq!(requests.len(), 2, "{events:?}");
-    assert!(format!("{:?}", requests[1]).contains("one more thing"));
-    assert_eq!(notes_of(&events), ["one more thing"]);
-    assert!(events.iter().any(|e| matches!(
-        e, UiEvent::AutoPrompt { label, text } if label == "btw" && text == "one more thing"
-    )));
-}
-
-#[tokio::test]
-async fn a_cancel_drops_the_waiting_notes_and_says_so() {
-    let model = Arc::new(MockModel::from_turns([
-        MockTurn::text("slow").with_delay(std::time::Duration::from_secs(30)),
-        MockTurn::text("never"),
-    ]));
-    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
-    svc.commands.send(Command::Prompt("work".into())).unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    svc.notes.push("too late".into());
-    svc.cancel.notify_one();
-    svc.commands.send(Command::Shutdown).unwrap();
-    let events = drain(&mut svc).await;
-    assert!(has_notice(&events, "dropped 1 waiting note"), "{events:?}");
-    assert_eq!(model.requests().len(), 1);
-    assert_eq!(notes_of(&events), Vec::<String>::new());
-}
-
-#[tokio::test]
-async fn a_delivered_note_is_in_the_saved_session() {
+async fn a_side_question_is_answered_during_a_run_and_leaves_the_conversation_alone() {
     let dir = tempfile::tempdir().unwrap();
     let start = |model: &Arc<MockModel>| DriverOptions {
         sessions: true,
@@ -1462,22 +1432,104 @@ async fn a_delivered_note_is_in_the_saved_session() {
     };
     let model = Arc::new(MockModel::from_turns([
         tool_turn("t1", "shell", json!({"command": "sleep 1"})),
+        // The scripted model gives its turns in the order of the requests, so the side
+        // question, which comes during the tool call, gets the second one.
+        MockTurn::text("a flag that sets the mode"),
         MockTurn::text("done"),
     ]));
     let mut svc = service::spawn(AgentDriver::new(start(&model)).await.unwrap());
     svc.commands.send(Command::Prompt("work".into())).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    svc.notes.push("remember this".into());
+    svc.aside.ask("what is -m?".into());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     svc.commands.send(Command::Shutdown).unwrap();
-    drain(&mut svc).await;
+    let events = drain(&mut svc).await;
+
+    assert_eq!(
+        asides_of(&events),
+        [(
+            "what is -m?".to_owned(),
+            "a flag that sets the mode".to_owned()
+        )],
+        "{events:?}"
+    );
+    let requests = model.requests();
+    assert_eq!(requests.len(), 3, "{events:?}");
+    let side = requests
+        .iter()
+        .map(|r| format!("{r:?}"))
+        .find(|r| r.contains("what is -m?"))
+        .unwrap_or_default();
+    assert!(
+        side.contains("Answer briefly. Do not call tools."),
+        "{side}"
+    );
+    assert!(
+        side.contains("work"),
+        "the question follows the conversation: {side}"
+    );
 
     let model = Arc::new(MockModel::from_turns([MockTurn::text("later")]));
     let mut driver = AgentDriver::new(start(&model)).await.unwrap();
-    let history = driver.history().await.unwrap();
-    let saved = format!("{history:?}");
-    assert!(
-        saved.contains("<user_note>") && saved.contains("remember this"),
-        "{saved}"
-    );
+    let saved = format!("{:?}", driver.history().await.unwrap());
+    assert!(!saved.contains("what is -m?"), "{saved}");
+    assert!(!saved.contains("a flag that sets the mode"), "{saved}");
     driver.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_side_question_between_runs_sees_the_whole_conversation() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("the answer is 42"),
+        MockTurn::text("it was 42"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands
+        .send(Command::Prompt("compute".into()))
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.aside.ask("what did you answer?".into());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert_eq!(asides_of(&events).len(), 1, "{events:?}");
+    let side = format!("{:?}", model.requests()[1]);
+    assert!(side.contains("the answer is 42"), "{side}");
+}
+
+#[tokio::test]
+async fn a_failed_side_question_reports_an_error_and_changes_nothing_else() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("first"),
+        MockTurn::error(|| strands::Error::other("provider down")),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(Command::Prompt("hi".into())).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.aside.ask("why?".into());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            UiEvent::AsideFailed { question, error }
+                if question == "why?" && error.contains("provider down")
+        )),
+        "{events:?}"
+    );
+    assert_eq!(asides_of(&events).len(), 0);
+    assert!(!events.iter().any(|e| matches!(e, UiEvent::Error { .. })));
+}
+
+#[tokio::test]
+async fn a_side_question_before_any_model_call_sees_the_system_prompt_only() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("a coding agent")]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    svc.aside.ask("what are you?".into());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    svc.commands.send(Command::Shutdown).unwrap();
+    let events = drain(&mut svc).await;
+    assert_eq!(asides_of(&events).len(), 1, "{events:?}");
 }
