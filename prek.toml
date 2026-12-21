@@ -6,7 +6,7 @@
 [[repos]]
 repo = "builtin"
 hooks = [
-    { id = "check-added-large-files", args = ["--maxkb=750"], exclude = "^Cargo\\.lock$" },
+    { id = "check-added-large-files", args = ["--maxkb=750"], exclude = "^(Cargo\\.lock|repomix-output\\.json)$" },
     { id = "check-case-conflict" },
     { id = "check-executables-have-shebangs" },
     { id = "check-merge-conflict" },
@@ -14,9 +14,9 @@ hooks = [
     { id = "check-toml" },
     { id = "check-yaml" },
     { id = "detect-private-key" },
-    { id = "end-of-file-fixer", exclude = "^LICENSE$" },
-    { id = "mixed-line-ending", args = ["--fix=lf"] },
-    { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md"], exclude = "^LICENSE$" },
+    { id = "end-of-file-fixer", exclude = "^(LICENSE|repomix-output\\.json)$" },
+    { id = "mixed-line-ending", args = ["--fix=lf"], exclude = "^repomix-output\\.json$" },
+    { id = "trailing-whitespace", args = ["--markdown-linebreak-ext=md"], exclude = "^(LICENSE|repomix-output\\.json)$" },
 ]
 
 # Secret scanning.
