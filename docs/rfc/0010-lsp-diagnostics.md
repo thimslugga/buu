@@ -1,13 +1,13 @@
 ---
 id: "0010"
 title: "show the model the diagnostics of language servers"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-13"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as LSP diagnostics in the results of write and edit."
 tags: ["tools", "lsp"]
 ---
 
@@ -269,7 +269,10 @@ turn the feature off, remove the tables. To roll back, revert the commit.
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `9f3af55`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- Follow-up: make the fake-server tests report a missing `python3` instead of passing silently.
+- Follow-up: make the `lsp_diagnostics` test assert the stored list and that no approval request was sent. Add tests for the `not ready` line, the sandbox wrapper, the forced stop after 2 seconds and the sidebar section.
 
 ## References
 

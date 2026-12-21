@@ -1,13 +1,13 @@
 ---
 id: "0014"
 title: "give the model tree-sitter tools and a syntax check"
-status: draft
+status: approved
 date: "2026-12-15"
-updated: "2026-12-15"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as the `outline`, `find_symbol` and `get_symbol` tools and the syntax check."
 tags: ["tools", "syntax"]
 ---
 
@@ -216,7 +216,10 @@ The startup test of this repository does not load the extension. At the base com
 
 ## Decision
 
-<!-- Fill this section when the proposal closes. -->
+The proposal is approved and built in commit `ff25009`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- Follow-up: tests that `syntax = false` removes the tools and the check, and tests for the output limits and the 1 MiB skip.
+- `search()` stops without a notice after 5,000 files.
 
 ## References
 

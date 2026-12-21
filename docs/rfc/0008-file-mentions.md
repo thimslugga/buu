@@ -1,13 +1,13 @@
 ---
 id: "0008"
 title: "complete file paths after an at sign in the input box"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-13"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as @ file completion."
 tags: ["tui", "input"]
 ---
 
@@ -223,7 +223,10 @@ and the text goes out as before. To roll back, revert the commit.
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `1adf560`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- `docs/INTERFACES.md` does not list the keys of the popup. The README does.
+- Follow-up: a test for the system prompt rule about `@` paths.
 
 ## References
 

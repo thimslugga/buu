@@ -224,6 +224,9 @@ Session parentage: `/fork` records the parent; `/sessions` and
 Bedrock: the user tested it and reported that it worked. The live checks listed
 here were run on Anthropic.
 
+ChatGPT subscription: the user tested `buu login chatgpt` and a prompt on 2026-12-20
+and reported that it worked (ADR-0002). The tests of `chatgpt.rs` use a local server only.
+
 Shell sandbox: `--sandbox` runs `shell` in bubblewrap (read-only filesystem
 except the project, private /tmp, protected paths hidden). Verified with real
 bwrap through the agent (writes outside the project fail; secrets are not

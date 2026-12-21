@@ -1,7 +1,7 @@
 ---
 id: "0002"
 title: "sign in to a ChatGPT subscription with rig"
-status: proposed
+status: accepted
 date: "2026-12-14"
 deciders: ["thimslugga"]
 tags: ["driver", "security"]
@@ -69,7 +69,8 @@ takes, and buu adds only the address, three headers and two request fields.
 
 The tests in `chatgpt.rs` send a request to a local server and check the address, the
 headers and the body. No test signs in or calls the backend. A person has to check the
-sign-in and one prompt against the real backend.
+sign-in and one prompt against the real backend. The user did so on 2026-12-20 and
+reported that the sign-in and a prompt worked.
 
 ## Revisit when
 

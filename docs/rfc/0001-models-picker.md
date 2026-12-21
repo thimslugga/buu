@@ -1,13 +1,13 @@
 ---
 id: "0001"
 title: "list the models and select one with /models"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-12"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as /models and the model picker."
 tags: ["tui", "models"]
 ---
 
@@ -289,7 +289,10 @@ commands do not change. buu stores nothing new. To roll back, revert the commit.
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `0f6d109`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- A fifth provider, `chatgpt`, joined the list after the RFC (ADR-0002). Its entries are built in, with no live lookup.
+- Follow-up: tests for the failure reasons `timeout` and `bad reply`. Add tests for redirect refusal and for the limits on the body (4 MiB) and the id (128 characters).
 
 ## References
 

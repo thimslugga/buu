@@ -1,13 +1,13 @@
 ---
 id: "0004"
 title: "turn on the web search tool"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-14"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as the `web_search` tool, off where buu cannot guard it."
 tags: ["tools", "security"]
 ---
 
@@ -173,7 +173,9 @@ supports it. For a user with a Cedar policy or an explicit `builtin_tools` list,
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `431362e`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- Follow-up: tests for the start notice with a policy and `builtin_tools`, and for the notice after a model or agent switch.
 
 ## References
 

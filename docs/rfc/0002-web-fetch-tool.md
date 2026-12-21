@@ -1,13 +1,13 @@
 ---
 id: "0002"
 title: "turn on the web fetch tool"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-14"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as the `web_fetch` tool with a guard for each host."
 tags: ["tools", "security"]
 ---
 
@@ -309,7 +309,10 @@ change, revert the commit. buu stores nothing new.
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `be0e11d`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- Follow-up: a test that the fetch of a helper agent goes through the guard. The RFC requires it.
+- Follow-up: tests for a Monty program, the ACP `fetch` kind, `/fork`, `/model`, `/compact` and `/resume` with the approved hosts, and the prompt rule that fetched text is data.
 
 ## References
 

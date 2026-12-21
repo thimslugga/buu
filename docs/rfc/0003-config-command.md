@@ -1,13 +1,13 @@
 ---
 id: "0003"
 title: "add a command to view and change the configuration"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-13"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as /config."
 tags: ["tui", "configuration"]
 ---
 
@@ -358,7 +358,10 @@ changes a key with `/config`. To roll back, revert the commit. A file that
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `288accb`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
+
+- The table has 21 keys, not 18, because later work added keys. `banner` is changeable and applies at the next start.
+- Follow-up: tests for a failed rename on save and for Enter on `model` opening the picker.
 
 ## References
 

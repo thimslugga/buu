@@ -1,13 +1,13 @@
 ---
 id: "0007"
 title: "export a session to a Markdown file"
-status: draft
+status: approved
 date: "2026-12-12"
-updated: "2026-12-13"
+updated: "2026-12-20"
 authors: ["thimslugga"]
 reviewers: ["thimslugga"]
 adr: []
-outcome: ""
+outcome: "Built as /export."
 tags: ["tui", "sessions"]
 ---
 
@@ -216,7 +216,7 @@ The command is new, and it does not change saved data. To roll back, revert the 
 
 ## Decision
 
-<!-- Fill this section at the close of the proposal. -->
+The proposal is approved and built in commit `5ae8a00`. Each goal has code and a test in the tree. A review on 2026-12-20 read the code and the tests, and `just test` passes.
 
 ## References
 
