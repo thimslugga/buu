@@ -266,14 +266,15 @@ so they show up but do not block.
   message rules. A section for commit messages in `.vale.ini` makes `vale .` lint
   every file in the tree, about ten times slower.
 - **Ignored paths.** `target/`, `.agent/`, the styles directory, `tests/fixtures/`,
-  `CHANGELOG.md`, `docs/notes.md`, the `contrib/` directory and the web clippings. Also
+  `CHANGELOG.md`, `docs/references/` and the `contrib/` directory. Also
   `.kiro/steering/`, `.github/copilot-instructions.md`, and the local directories that
   `.gitignore` lists: `.claude/`, `.agents/`, `.codex/`, `.crush/`, `.venv/`, `worktrees/` and
   `.worktrees/`. Vale does not read `.gitignore`.
-- **Web clippings.** Every file in `docs/references/` is a copy of an article or a
-  paper. Vale and `typos` skip them, because the prose is not
-  the project's. `rumdl` still checks their layout. Name a clipping in kebab-case, keep
-  its title, source and author in the front matter, and tag its code blocks `text`.
+- **References.** `docs/references/` holds notes and copies of articles and
+  papers. Vale and `typos` skip the directory. `rumdl` still checks the layout of the
+  copies, and skips `harness.md`, `notes.md` and `strands-harness-plan.md`. Name a
+  clipping in kebab-case, keep its title, source and author in the front matter, and
+  tag its code blocks `text`.
   The code-block formatters then leave the code as the source has it.
 
 ## Secrets

@@ -171,7 +171,7 @@ New logic that has a branch, a parser or a state change follows TDD:
   style. Write commands, not advice. Skip `you should`, `make sure to`, `ensure to`, vague verbs,
   shouted words, dates and Windows-style paths. Stay under 300 words a section and
   2,500 words a file.
-- Leave `docs/notes.md` (human scratch notes) and `CHANGELOG.md` (generated) alone.
+- Leave `docs/references/` (notes and source material) and `CHANGELOG.md` (generated) alone.
 
 ## Vale and hooks
 
