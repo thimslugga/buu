@@ -182,8 +182,8 @@ fn picture() -> &'static [Vec<Span<'static>>] {
     ROWS.get_or_init(|| parse_ansi(PICTURE))
 }
 
-/// Reads text with SGR color codes into rows of styled spans. It understands `0`, `39`,
-/// `49` and the 24-bit forms `38;2;R;G;B` and `48;2;R;G;B`, and it skips any other code.
+/// Reads text with SGR color codes into rows of styled spans. It understands `0`, `7`, `27`,
+/// `39`, `49` and the 24-bit forms `38;2;R;G;B` and `48;2;R;G;B`, and it skips any other code.
 pub fn parse_ansi(text: &str) -> Vec<Vec<Span<'static>>> {
     text.lines()
         .map(parse_line)
@@ -232,6 +232,8 @@ fn apply_sgr(params: &str, style: &mut Style) {
     while i < codes.len() {
         match (codes[i], codes.get(i + 1)) {
             (0, _) => *style = Style::default(),
+            (7, _) => *style = style.add_modifier(Modifier::REVERSED),
+            (27, _) => *style = style.remove_modifier(Modifier::REVERSED),
             (39, _) => style.fg = None,
             (49, _) => style.bg = None,
             (38 | 48, Some(2)) if i + 4 < codes.len() => {
@@ -314,6 +316,35 @@ mod tests {
         assert_eq!(spans[1].content, " c");
         assert_eq!(spans[1].style, Style::default());
         assert_eq!(spans[2].content, "d");
+    }
+
+    #[test]
+    fn reverse_video_is_read_and_cleared_by_27_and_by_0() {
+        let rows = parse_ansi("\u{1b}[7m\u{1b}[38;2;1;2;3mab\u{1b}[27mc\u{1b}[7md\u{1b}[0me\n");
+        let spans = &rows[0];
+        assert_eq!(spans[0].content, "ab");
+        assert!(spans[0].style.add_modifier.contains(Modifier::REVERSED));
+        assert_eq!(spans[0].style.fg, Some(Color::Rgb(1, 2, 3)));
+        assert_eq!(spans[1].content, "c");
+        assert!(!spans[1].style.add_modifier.contains(Modifier::REVERSED));
+        assert!(spans[2].style.add_modifier.contains(Modifier::REVERSED));
+        assert_eq!(spans[3].content, "e");
+        assert_eq!(spans[3].style, Style::default());
+    }
+
+    #[test]
+    fn every_reverse_video_code_of_the_picture_reaches_a_cell() {
+        let reversed: usize = picture()
+            .iter()
+            .flatten()
+            .filter(|s| s.style.add_modifier.contains(Modifier::REVERSED))
+            .count();
+        let codes = PICTURE.matches("\u{1b}[7m").count();
+        assert!(codes > 0);
+        assert!(
+            reversed >= codes,
+            "{reversed} reversed spans for {codes} codes"
+        );
     }
 
     #[test]
