@@ -405,7 +405,7 @@ fn settings_rows(
     });
     let mut flags = Vec::new();
     // The environment variable, when no option is given, is the source.
-    let model_label = if std::env::args().any(|a| a == "-m" || a.starts_with("--model")) {
+    let model_label = if option_given(std::env::args_os(), "--model", Some("-m")) {
         "--model"
     } else {
         "BUU_HARNESS_MODEL"
@@ -418,7 +418,7 @@ fn settings_rows(
         flags.push(("model", model.to_owned(), from.to_owned()));
     }
     if let Some(effort) = &cli.model_effort {
-        let label = if std::env::args().any(|a| a.starts_with("--model-effort")) {
+        let label = if option_given(std::env::args_os(), "--model-effort", None) {
             "--model-effort"
         } else {
             "BUU_HARNESS_MODEL_EFFORT_LEVEL"
@@ -548,6 +548,24 @@ fn read_prompt(cli: &Cli, mode: Mode) -> Result<String, i32> {
         return Err(exit::USAGE);
     }
     Ok(prompt)
+}
+
+/// True when `args` has the option `long`, as `--long VALUE` or `--long=VALUE`, or its
+/// short form. The arguments stay as the system gives them: one that is not Unicode is
+/// a path, and no option.
+fn option_given(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+    long: &str,
+    short: Option<&str>,
+) -> bool {
+    args.into_iter().any(|arg| {
+        let Some(arg) = arg.to_str() else {
+            return false;
+        };
+        arg.strip_prefix(long)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+            || short.is_some_and(|s| !arg.starts_with("--") && arg.starts_with(s))
+    })
 }
 
 /// The session to use: the one named, the latest one, or a new one.
@@ -770,6 +788,41 @@ fn report(message: impl std::fmt::Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_option_is_found_by_its_whole_name() {
+        let given = |args: &[&str], long: &str, short: Option<&str>| {
+            option_given(args.iter().map(std::ffi::OsString::from), long, short)
+        };
+        assert!(given(&["buu", "--model", "x"], "--model", Some("-m")));
+        assert!(given(&["buu", "--model=x"], "--model", Some("-m")));
+        assert!(given(&["buu", "-m", "x"], "--model", Some("-m")));
+        assert!(given(&["buu", "-mx"], "--model", Some("-m")));
+        // `--model-effort` is another option, and `--mcp` does not start with `-m`.
+        assert!(!given(
+            &["buu", "--model-effort", "high"],
+            "--model",
+            Some("-m")
+        ));
+        assert!(!given(&["buu", "--mcp", "x"], "--model", Some("-m")));
+        assert!(given(
+            &["buu", "--model-effort=high"],
+            "--model-effort",
+            None
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_argument_that_is_not_unicode_is_no_option() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let path = std::ffi::OsString::from_vec(b"/data/caf\xe9/skills".to_vec());
+        assert!(!option_given(
+            ["--skills".into(), path],
+            "--model",
+            Some("-m")
+        ));
+    }
 
     #[test]
     fn resume_takes_only_a_session_that_is_saved() {
