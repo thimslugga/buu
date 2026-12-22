@@ -1539,6 +1539,9 @@ fn on_outcome(
     }
 }
 
+/// The most events that go into one draw.
+const EVENTS_PER_DRAW: usize = 256;
+
 /// Runs the interactive UI until the user quits.
 ///
 /// # Errors
@@ -1608,12 +1611,22 @@ pub async fn run(
                 let outcome = app.on_key(key);
                 on_outcome(&mut app, &svc, outcome, &mut pending_reply, &session_root, &lookup_tx);
             }
-            Some(ev) = svc.events.recv() => {
-                // A run may have switched the branch.
-                if ev.is_terminal() {
-                    app.branch = git_branch(&cwd);
+            Some(mut ev) = svc.events.recv() => {
+                // The events that wait go in before the next draw. A draw renders the
+                // whole message that grows, so a draw for each piece of text falls behind
+                // a fast stream. The limit keeps the keys and the screen alive.
+                for left in (0..EVENTS_PER_DRAW).rev() {
+                    // A run may have switched the branch.
+                    if ev.is_terminal() {
+                        app.branch = git_branch(&cwd);
+                    }
+                    app.apply_event(ev);
+                    if left == 0 {
+                        break;
+                    }
+                    let Ok(next) = svc.events.try_recv() else { break };
+                    ev = next;
                 }
-                app.apply_event(ev);
             }
             Some(catalog) = lookup_rx.recv() => app.set_catalog(catalog),
             Some(files) = index_rx.recv() => app.set_index(files),
