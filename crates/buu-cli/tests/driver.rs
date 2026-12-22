@@ -941,6 +941,28 @@ async fn compact_summarizes_old_turns_and_keeps_recent_ones() {
 }
 
 #[tokio::test]
+async fn a_resume_of_a_session_that_is_not_saved_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("one")]));
+    let mut o = opts(&model);
+    o.sessions = true;
+    o.session_dir = Some(dir.path().to_path_buf());
+    o.session_id = Some("first001".into());
+    let mut driver = AgentDriver::new(o).await.unwrap();
+    collect(&mut driver, "hello").await;
+
+    let error = driver.resume("nosuch01".into()).await.unwrap_err();
+    assert!(
+        error.to_string().contains("no saved session nosuch01"),
+        "{error}"
+    );
+    assert_eq!(driver.session_id(), "first001");
+    assert!(!dir.path().join("nosuch01").exists());
+    driver.resume("first001".into()).await.unwrap();
+    driver.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_bad_summary_leaves_the_history_as_it_was() {
     use strands::StopReason;
     let bad_summaries = [

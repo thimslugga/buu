@@ -1134,7 +1134,7 @@ impl AgentDriver {
             buu_config::sessions::write_parent(&to, &self.session_id)
                 .map_err(strands::Error::other)?;
         }
-        self.resume(new_id.clone()).await?;
+        self.switch_session(new_id.clone()).await?;
         Ok(new_id)
     }
 
@@ -1142,9 +1142,24 @@ impl AgentDriver {
     ///
     /// # Errors
     ///
-    /// Returns an error when the new agent cannot be built (see [`AgentDriver::new`])
-    /// or the old one fails to shut down.
+    /// Returns an error when sessions are off or no session with this id is saved, when
+    /// the new agent cannot be built (see [`AgentDriver::new`]), or when the old one
+    /// fails to shut down.
     pub async fn resume(&mut self, id: String) -> strands::Result<()> {
+        // An id that is not saved would open a new and empty session under that id.
+        let root = self
+            .opts
+            .session_dir
+            .clone()
+            .unwrap_or_else(buu_config::sessions::default_dir);
+        if !self.opts.sessions || !root.join(&id).is_dir() {
+            return Err(strands::Error::other(format!("no saved session {id}")));
+        }
+        self.switch_session(id).await
+    }
+
+    /// Continues in the session `id`, which can be one that nothing saved yet.
+    async fn switch_session(&mut self, id: String) -> strands::Result<()> {
         self.approved.clear();
         self.rebuild(|o| o.session_id = Some(id)).await
     }

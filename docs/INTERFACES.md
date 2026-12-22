@@ -75,7 +75,7 @@ The `acp` column shows the options that the `acp` subcommand also takes.
 | `--tools`             | `DIR`   | Yes   | Directory of command-line tool definitions. Can repeat                                |
 | `--ephemeral-session` | none    | Yes   | Do not save the session                                                               |
 | `-c`, `--continue`    | none    | No    | Continue the most recent session in this directory                                    |
-| `--resume`            | `ID`    | No    | Resume a session by id. Not with `--continue`                                         |
+| `--resume`            | `ID`    | No    | Resume a saved session by id, or exit with 2. Not with `--continue`                   |
 | `--list-sessions`     | none    | No    | List the saved sessions and exit                                                      |
 | `--tree`              | none    | No    | With `--list-sessions`: nest forks under their parents                                |
 | `-p`, `--print`       | none    | No    | Print mode                                                                            |
@@ -263,7 +263,7 @@ Input:
 | `cancel`      | none            | Cancels the run and drops the queued prompts   |
 | `model`       | `model`         | Switches the model                             |
 | `new_session` | none            | Starts a new session                           |
-| `resume`      | `id`            | Switches to a saved session                    |
+| `resume`      | `id`            | Switches to a saved session, or sends a notice |
 | `fork`        | none            | Copies the session and continues in the copy   |
 | `compact`     | none            | Replaces older turns with a summary            |
 | `history`     | none            | Sends the conversation so far                  |

@@ -553,6 +553,13 @@ fn read_prompt(cli: &Cli, mode: Mode) -> Result<String, i32> {
 /// The session to use: the one named, the latest one, or a new one.
 fn pick_session(cli: &Cli, root: &std::path::Path) -> Result<String, i32> {
     if let Some(id) = &cli.resume {
+        // An id that is not saved would open a new and empty session under that id.
+        if cli.ephemeral_session || !root.join(id).is_dir() {
+            report(format_args!(
+                "no saved session {id} in this directory: see `buu --list-sessions`"
+            ));
+            return Err(exit::USAGE);
+        }
         return Ok(id.clone());
     }
     if !cli.continue_last {
@@ -763,6 +770,25 @@ fn report(message: impl std::fmt::Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_takes_only_a_session_that_is_saved() {
+        use clap::Parser as _;
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("4d85b4a9")).unwrap();
+        let pick = |args: &[&str]| pick_session(&Cli::parse_from(args), root.path());
+        assert_eq!(
+            pick(&["buu", "--resume", "4d85b4a9"]),
+            Ok("4d85b4a9".to_owned())
+        );
+        // One character short: no new session opens under the wrong id.
+        assert_eq!(pick(&["buu", "--resume", "4d85b4a"]), Err(exit::USAGE));
+        // With sessions off, nothing is saved to resume.
+        assert_eq!(
+            pick(&["buu", "--resume", "4d85b4a9", "--ephemeral-session"]),
+            Err(exit::USAGE)
+        );
+    }
 
     #[test]
     fn a_named_config_file_that_is_missing_stops_the_start() {
