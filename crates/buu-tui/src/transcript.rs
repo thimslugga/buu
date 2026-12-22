@@ -50,9 +50,9 @@ pub fn fmt_duration(d: Duration) -> String {
 /// Lines added and removed by a unified diff.
 pub fn diff_counts(diff: &str) -> (usize, usize) {
     let mut counts = (0, 0);
+    // The diff has no file header, so a line that starts with `+++` or `---` is content.
     for l in diff.lines() {
-        if l.starts_with("+++") || l.starts_with("---") {
-        } else if l.starts_with('+') {
+        if l.starts_with('+') {
             counts.0 += 1;
         } else if l.starts_with('-') {
             counts.1 += 1;
@@ -84,9 +84,6 @@ pub fn diff_rows(
     let mut shown = 0;
     let mut hidden = 0;
     for l in diff.lines() {
-        if l.starts_with("+++") || l.starts_with("---") {
-            continue;
-        }
         if l.starts_with("@@") {
             if let Some((o, n)) = hunk_start(l) {
                 (old_no, new_no) = (o, n);
@@ -492,6 +489,18 @@ mod tests {
                 "  11 + y",
                 "  12   z"
             ]
+        );
+    }
+
+    #[test]
+    fn a_changed_line_that_starts_with_a_sign_is_content() {
+        // A removed `---` of YAML, a removed `-- note` of SQL and an added `++i;`.
+        let diff = "@@ -1,3 +1,2 @@\n----\n--- note\n+++i;\n z\n";
+        assert_eq!(diff_counts(diff), (1, 2));
+        let (rows, _) = diff_rows(diff, None, 40, usize::MAX, &Theme::default());
+        assert_eq!(
+            text(&rows),
+            ["   1 - ---", "   2 - -- note", "   1 + ++i;", "   2   z"]
         );
     }
 
