@@ -3,8 +3,10 @@
 //! Inside the sandbox the whole filesystem is read-only except the project
 //! directory (and any `sandbox_rw` paths), `/tmp` is private, and protected
 //! paths are hidden: directories are replaced by an empty tmpfs, files by an
-//! empty file. The network is open by default; `offline` cuts it. Only the shell is sandboxed; `read`, `write` and `edit` are covered by
-//! `protect` instead.
+//! empty file. The command has its own process namespace and its own session, so it
+//! cannot see or signal a process outside, and it has no controlling terminal. The network
+//! is open by default; `offline` cuts it. Only the shell is sandboxed; `read`, `write` and
+//! `edit` are covered by `protect` instead.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -86,6 +88,11 @@ impl ShellSandbox {
         let mut args: Vec<String> = vec![
             self.bwrap.clone(),
             "--die-with-parent".into(),
+            // Without its own process namespace, a command reaches the real filesystem
+            // through `/proc/PID/root` of a process outside, and it can signal that process.
+            "--unshare-pid".into(),
+            // Without its own session, a command can push keys into the terminal of buu.
+            "--new-session".into(),
             "--ro-bind".into(),
             "/".into(),
             "/".into(),
@@ -263,7 +270,7 @@ mod tests {
         );
         let w = s.wrap("echo 'hi'");
         assert!(
-            w.starts_with("bwrap --die-with-parent --ro-bind / /"),
+            w.starts_with("bwrap --die-with-parent --unshare-pid --new-session --ro-bind / /"),
             "{w}"
         );
         assert!(w.contains("--bind /work/p /work/p"), "{w}");

@@ -69,7 +69,9 @@ check misses. For real confinement of the shell, use the shell sandbox in this f
 [bubblewrap](https://github.com/containers/bubblewrap): the whole filesystem is
 read-only except the project directory and any `sandbox_rw` paths, `/tmp` is
 private, and existing `protect` paths are hidden (directories become empty,
-files unreadable). A command that tries to write outside the project fails with
+files unreadable). The command has its own process namespace and its own session: it
+does not see or signal a process outside the sandbox, and it has no controlling
+terminal. A command that tries to write outside the project fails with
 `Read-only file system`, and a `cd ..` does not help. `buu` refuses to start if
 `bwrap` is missing instead of running unsandboxed. The UI shows your original
 command, not the `bwrap` line.
