@@ -225,6 +225,10 @@ pub struct App {
     /// Scroll limit and page size of the last draw, for the scroll keys.
     max_scroll: Cell<usize>,
     page: Cell<usize>,
+    /// The row count of the last draw, and the rows that came while `scroll` was not 0.
+    /// The draw adds the drift to `scroll`, and a scroll key takes it into `scroll`.
+    last_total: Cell<usize>,
+    drift: Cell<usize>,
 }
 
 impl App {
@@ -268,6 +272,8 @@ impl App {
             dirty_from: Cell::new(0),
             max_scroll: Cell::new(usize::MAX),
             page: Cell::new(10),
+            last_total: Cell::new(0),
+            drift: Cell::new(0),
         }
     }
 
@@ -786,13 +792,18 @@ impl App {
                 let limit = self.max_scroll.get();
                 self.scroll = self
                     .scroll
+                    .saturating_add(self.drift.take())
                     .min(limit)
                     .saturating_add(self.page.get())
                     .min(limit);
             }
             KeyCode::PageDown => {
                 let limit = self.max_scroll.get();
-                self.scroll = self.scroll.min(limit).saturating_sub(self.page.get());
+                self.scroll = self
+                    .scroll
+                    .saturating_add(self.drift.take())
+                    .min(limit)
+                    .saturating_sub(self.page.get());
             }
             _ => {}
         }
@@ -1136,7 +1147,15 @@ fn draw_conversation(f: &mut Frame, conv: Rect, app: &App) {
     let max_scroll = total.saturating_sub(h);
     app.max_scroll.set(max_scroll);
     app.page.set(h.saturating_sub(2).max(1));
-    let scroll = app.scroll.min(max_scroll);
+    // `scroll` counts from the end, so rows that arrive would move a view that is
+    // scrolled back. The drift holds the view on its rows until the next scroll key.
+    let grown = total.saturating_sub(app.last_total.replace(total));
+    app.drift.set(if app.scroll > 0 {
+        app.drift.get().saturating_add(grown)
+    } else {
+        0
+    });
+    let scroll = app.scroll.saturating_add(app.drift.get()).min(max_scroll);
     let end = total - scroll;
     f.render_widget(Paragraph::new(app.rows(end.saturating_sub(h), end)), conv);
 
@@ -2821,6 +2840,40 @@ mod tests {
         let s = screen(&app, 40, 10);
         assert!(s.contains("line 0"), "{s}");
         assert!(!s.contains("line 39"), "{s}");
+    }
+
+    #[test]
+    fn a_scrolled_view_stays_on_its_rows_while_output_arrives() {
+        fn shown(app: &App) -> Vec<String> {
+            screen(app, 40, 10)
+                .lines()
+                // The last row has the hint over it, with a count that changes.
+                .filter(|l| l.contains("line ") && !l.contains("more lines"))
+                .map(|l| l.trim().to_owned())
+                .collect()
+        }
+        let note = |app: &mut App, i: usize| {
+            app.apply_event(UiEvent::Notice {
+                message: format!("line {i}"),
+            });
+        };
+        let mut app = App::new("m".into(), "s".into());
+        (0..40).for_each(|i| note(&mut app, i));
+        screen(&app, 40, 10);
+        app.on_key(key(KeyCode::PageUp));
+        let before = shown(&app);
+        assert!(!before.is_empty() && !before.iter().any(|l| l.contains("line 39")));
+        (40..45).for_each(|i| note(&mut app, i));
+        assert_eq!(shown(&app), before, "the view moved with the new rows");
+        // The page keys start from the rows in view.
+        for _ in 0..20 {
+            app.on_key(key(KeyCode::PageDown));
+            screen(&app, 40, 10);
+        }
+        assert!(shown(&app).iter().any(|l| l.contains("line 44")));
+        // At the end, new rows show as they come.
+        note(&mut app, 45);
+        assert!(shown(&app).iter().any(|l| l.contains("line 45")));
     }
 
     #[test]
