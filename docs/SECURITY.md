@@ -112,6 +112,6 @@ policy does not see it. The provider may bill each search.
 - The UI does not show a native search as a tool line, because the stream does not
   report it.
 
-## Limitations
+## Current limitations
 
 - The sandbox leaves the network open unless `sandbox_offline = true`.

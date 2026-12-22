@@ -108,6 +108,6 @@ bubblewrap. A path that `protect` covers does not go to a server. A server is a
 program with your rights and some servers run project code, so list only servers that
 you trust.
 
-## Limitations
+## Current limitations
 
-- Compiled Rust extensions cannot be loaded from disk (use command-line tools or MCP).
+- Compiled Rust extensions cannot be loaded from disk (use CLI tools or MCP).

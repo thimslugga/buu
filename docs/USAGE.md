@@ -183,6 +183,6 @@ character of the input opens a list of command names. Tab completes the name, an
 Enter sends the line as typed. [`contrib/commands`](../contrib/commands) has an example.
 A cloned repository can bring a command, so read a project command before you run it.
 
-## Limitations
+## Current limitations
 
-- The UI shows only the first 6 lines of each tool output.
+- The TUI shows only the first 6 lines of each tool output.

@@ -293,9 +293,9 @@ the lint caches and `Cargo.lock`. Keep keys in the environment. A key file such 
 
 ## Dependencies
 
-Dependabot (`.github/dependabot.yml`) proposes Cargo updates weekly, and GitHub
-Actions and container base image updates monthly, each after a cooldown of 3 to 14
-days. Minor and patch
+Dependabot (`.github/dependabot.yml`) proposes Cargo updates weekly. It proposes updates
+to GitHub Actions and to the base images of the container monthly. Each update waits for
+a cooldown of 3 to 14 days. Minor and patch
 updates of ordinary crates arrive as one pull request. The `strands` and
 `strands-harness` crates are pinned with `=` because a 0.x minor release can break
 the API, so Dependabot proposes only their patch releases, together. Move them to a
