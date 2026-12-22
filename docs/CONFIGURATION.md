@@ -18,7 +18,7 @@ todos = true                                       # false removes todo_write
 syntax = true                                      # false removes outline, find_symbol, get_symbol and the syntax check
 builtin_tools = ["read", "write", "edit", "shell", "web_fetch", "web_search"] # leave a name out to remove that tool
 sandbox = false                                    # run shell commands in bubblewrap
-sandbox_offline = false                            # true cuts the network in the sandbox
+sandbox_offline = false                            # true cuts the network in the sandbox, and needs sandbox = true
 sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
 protect = [".env", ".env.prod", ".git", "~/.ssh"]  # never read, written or edited
 skills = ["/home/<user>/skills"]

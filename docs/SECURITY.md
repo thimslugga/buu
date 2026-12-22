@@ -77,7 +77,9 @@ terminal. A command that tries to write outside the project fails with
 command, not the `bwrap` line.
 
 With `sandbox_offline = true` the network is cut off and only a loopback
-interface remains (this also blocks downloads such as `cargo fetch`). By default
+interface remains (this also blocks downloads such as `cargo fetch`). The key needs the
+sandbox. Without `sandbox = true` or `--sandbox`, buu stops at the start with the exit
+code 3, because the shell keeps the network outside the sandbox. By default
 the network is open, so a command can send data out. Bare names in `protect`
 (such as `.env`) are hidden only in the project directory, and only `shell` is
 sandboxed (`read`, `write` and `edit` use `protect`).

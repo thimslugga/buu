@@ -599,6 +599,11 @@ fn extensions(
     // hooks do not run in a dependable order.
     let mut extensions: Vec<std::sync::Arc<dyn buu_agent::Extension>> = Vec::new();
     let sandbox_on = cli.sandbox || cfg.sandbox;
+    if cfg.sandbox_offline && !sandbox_on {
+        // Without the sandbox the shell keeps the network.
+        report("sandbox_offline = true needs the sandbox: set sandbox = true or pass --sandbox");
+        return Err(exit::SETUP);
+    }
     if !sandbox_on && let Some(p) = buu_agent::protect::from_config(&cfg.protect) {
         extensions.push(std::sync::Arc::new(p));
     }
@@ -868,6 +873,18 @@ mod tests {
     fn an_empty_answer_is_a_yes() {
         assert!(is_yes("\n") && is_yes(" Y\n") && is_yes("yes"));
         assert!(!is_yes("n\n") && !is_yes("no") && !is_yes("maybe"));
+    }
+
+    #[test]
+    fn offline_without_the_sandbox_stops_the_start() {
+        use clap::Parser as _;
+        let cli = Cli::parse_from(["buu"]);
+        let cfg = Config {
+            sandbox_offline: true,
+            ..Config::default()
+        };
+        // Without the sandbox the shell keeps the network, so the key alone is a mistake.
+        assert_eq!(extensions(&cli, &cfg).err(), Some(exit::SETUP));
     }
 
     #[test]
