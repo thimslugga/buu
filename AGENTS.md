@@ -17,6 +17,7 @@ buu is a terminal coding agent in Rust, built on the Strands harness crates.
 - `docs/findings.md`: what was verified about the Strands crates.
 - `docs/rfc/`: design proposals, with `TEMPLATE.md` and `INDEX.md`.
 - `docs/decisions/`: architecture decision records (ADRs), with `TEMPLATE.md` and `INDEX.md`.
+- `docs/specs/`: feature specs, one directory for each feature.
 - `docs/diagrams/`: diagrams in Mermaid.
 - `docs/references/`: reference resources.
 
@@ -45,6 +46,10 @@ the design is the usual cause.
   superseded when a later one replaces it.
 - Copy `docs/rfc/TEMPLATE.md` or `docs/decisions/TEMPLATE.md`. `docs/DEVELOPMENT.md`
   describes the workflow and the statuses.
+- `docs/specs/<id>/PRODUCT.md` and `TECH.md` hold the behavior and the plan for one
+  feature, where `<id>` is `gh-<issue>` or a kebab-case name. A spec does not replace
+  an RFC or an ADR. Link the RFC from the spec, and record an architectural choice as
+  an ADR.
 
 ## Core rules
 
