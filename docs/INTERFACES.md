@@ -65,7 +65,7 @@ The `acp` column shows the options that the `acp` subcommand also takes.
 | --------------------- | ------- | ----- | ------------------------------------------------------------------------------------- |
 | `-m`, `--model`       | `MODEL` | Yes   | Model, as `provider/name`                                                             |
 | `--model-effort`      | `LEVEL` | Yes   | Reasoning effort: `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` |
-| `--config`            | `FILE`  | Yes   | Configuration file                                                                    |
+| `--config`            | `FILE`  | Yes   | Configuration file. A missing `FILE` stops buu with the exit code 3                   |
 | `--agent`             | `NAME`  | Yes   | Agent profile, laid over the configuration file                                       |
 | `--yolo`              | none    | Yes   | Run tools without asking                                                              |
 | `--sandbox`           | none    | Yes   | Run `shell` commands in bubblewrap                                                    |

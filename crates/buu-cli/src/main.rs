@@ -468,6 +468,17 @@ fn pick_default(anthropic_key: bool, signed_in: bool) -> Option<(&'static str, &
 
 /// Loads the config file. On failure it reports the error and gives the exit code.
 fn load_config(cli: &Cli, agent: Option<&str>) -> Result<Config, i32> {
+    // The default file can be absent. A file that the user named cannot: the defaults in
+    // its place would start buu without the sandbox, the protected paths and the policy.
+    if let Some(named) = &cli.config
+        && !named.is_file()
+    {
+        report(format_args!(
+            "{}: no such configuration file",
+            named.display()
+        ));
+        return Err(exit::SETUP);
+    }
     let path = cli.config.clone().or_else(config::config_path);
     let agents = config::agents_dir();
     Config::load_with_agent(path.as_deref(), agents.as_deref(), agent).map_err(|e| {
@@ -752,6 +763,18 @@ fn report(message: impl std::fmt::Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_config_file_that_is_missing_stops_the_start() {
+        use clap::Parser as _;
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("confg.toml");
+        let cli = Cli::parse_from(["buu".as_ref(), "--config".as_ref(), missing.as_os_str()]);
+        assert_eq!(load_config(&cli, None).err(), Some(exit::SETUP));
+        // The same file, once it is there, loads.
+        std::fs::write(&missing, "sandbox = true\n").unwrap();
+        assert!(load_config(&cli, None).is_ok_and(|cfg| cfg.sandbox));
+    }
 
     #[test]
     fn the_default_model_follows_the_credentials() {
