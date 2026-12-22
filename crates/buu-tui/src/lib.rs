@@ -1572,7 +1572,7 @@ const EVENTS_PER_DRAW: usize = 256;
 /// Returns an I/O error when the terminal cannot be set up or drawn to.
 pub async fn run(
     mut svc: Service,
-    mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
+    approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
     opts: Options,
 ) -> std::io::Result<()> {
     let binding = opts
@@ -1586,7 +1586,7 @@ pub async fn run(
                 format!("terminal_key: {e}"),
             )
         })?;
-    let _guard = TerminalGuard::enter()?;
+    let guard = TerminalGuard::enter()?;
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = crossterm::execute!(
@@ -1597,6 +1597,37 @@ pub async fn run(
         let _ = crossterm::terminal::disable_raw_mode();
         prev(info);
     }));
+    let result = event_loop(&mut svc, approvals, opts, binding).await;
+    // The terminal comes back first. The agent can take seconds to stop.
+    drop(guard);
+    stop(svc).await;
+    result
+}
+
+/// How long a quit waits for the agent task before it stops the task.
+const QUIT_WAIT: Duration = Duration::from_secs(3);
+
+/// Cancels the run and stops the agent task.
+async fn stop(svc: Service) {
+    svc.cancel.notify_one();
+    let _ = svc.commands.send(Command::Shutdown);
+    wait_or_abort(svc.task, QUIT_WAIT).await;
+}
+
+/// Waits for `task` for at most `limit`, then aborts it. A quit always returns.
+async fn wait_or_abort(mut task: tokio::task::JoinHandle<()>, limit: Duration) {
+    if tokio::time::timeout(limit, &mut task).await.is_err() {
+        task.abort();
+    }
+}
+
+/// Draws the UI and applies the keys and the events until the user quits.
+async fn event_loop(
+    svc: &mut Service,
+    mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
+    opts: Options,
+    binding: Option<termkey::Binding>,
+) -> std::io::Result<()> {
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -1632,7 +1663,7 @@ pub async fn run(
                 }
                 let Event::Key(key) = ev else { continue };
                 let outcome = app.on_key(key);
-                on_outcome(&mut app, &svc, outcome, &mut pending_reply, &session_root, &lookup_tx);
+                on_outcome(&mut app, svc, outcome, &mut pending_reply, &session_root, &lookup_tx);
             }
             Some(mut ev) = svc.events.recv() => {
                 // The events that wait go in before the next draw. A draw renders the
@@ -1661,15 +1692,26 @@ pub async fn run(
             _ = tick.tick(), if app.running() => app.frame = app.frame.wrapping_add(1),
         }
     }
-    svc.cancel.notify_one();
-    let _ = svc.commands.send(Command::Shutdown);
-    let _ = svc.task.await;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_quit_does_not_wait_for_a_task_that_never_ends() {
+        let task = tokio::spawn(std::future::pending::<()>());
+        let aborted = task.abort_handle();
+        let done = tokio::time::timeout(
+            Duration::from_secs(5),
+            wait_or_abort(task, Duration::from_millis(20)),
+        )
+        .await;
+        assert!(done.is_ok(), "the wait has a limit");
+        tokio::task::yield_now().await;
+        assert!(aborted.is_finished(), "the task is stopped");
+    }
     use buu_agent::driver::TodoStatus;
     use crossterm::event::KeyEventState;
     use ratatui::Terminal;
