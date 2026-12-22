@@ -732,22 +732,21 @@ fn monty_worker_found() -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("monty").is_file()))
 }
 
-/// Writes one line of command output to stdout.
-#[expect(
-    clippy::print_stdout,
-    reason = "the CLI front end writes its results to stdout"
-)]
+/// Writes one line of command output to stdout. A reader that went away, as in
+/// `buu --list-sessions | head -1`, ends the program with success.
 fn print_line(line: impl std::fmt::Display) {
-    println!("{line}");
+    use std::io::Write as _;
+    if let Err(e) = writeln!(std::io::stdout().lock(), "{line}")
+        && e.kind() == std::io::ErrorKind::BrokenPipe
+    {
+        std::process::exit(exit::OK);
+    }
 }
 
-/// Writes one `buu:`-prefixed message to stderr.
-#[expect(
-    clippy::print_stderr,
-    reason = "the CLI front end reports errors on stderr"
-)]
+/// Writes one `buu:`-prefixed message to stderr. Nothing can report a failed write there.
 fn report(message: impl std::fmt::Display) {
-    eprintln!("buu: {message}");
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr().lock(), "buu: {message}");
 }
 
 #[cfg(test)]
