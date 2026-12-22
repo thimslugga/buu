@@ -233,7 +233,7 @@ Print and JSON mode have nobody to ask and use `Approval::Deny`. `--yolo` uses
 The front end notifies the `cancel` handle. The driver stops the run and sends
 `cancelled`, and the `Service` drops the queued prompts. A cancel that comes while a
 prompt waits behind another command, such as `compact`, cancels that prompt when its
-turn comes. A cancel that comes while the `Service` is idle does nothing.
+turn comes. An idle `Service` ignores a cancel.
 
 ### Model or session change
 
