@@ -1309,6 +1309,8 @@ struct TerminalGuard;
 impl TerminalGuard {
     fn enter() -> std::io::Result<Self> {
         crossterm::terminal::enable_raw_mode()?;
+        // From here a failure drops the guard, which turns raw mode off again.
+        let guard = Self;
         // Bracketed paste for the whole session: without it a pasted line break is the
         // Enter key, and each pasted line is sent as a prompt.
         crossterm::execute!(
@@ -1316,7 +1318,7 @@ impl TerminalGuard {
             crossterm::terminal::EnterAlternateScreen,
             crossterm::event::EnableBracketedPaste
         )?;
-        Ok(Self)
+        Ok(guard)
     }
 }
 
