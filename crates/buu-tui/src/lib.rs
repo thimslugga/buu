@@ -1589,6 +1589,11 @@ pub async fn run(
             )
         })?;
     let guard = TerminalGuard::enter()?;
+    // A panic on any thread gives the terminal back, for the message. The UI must
+    // stop then: a task that panicked is gone, and a draw would bring the screen back
+    // over the message.
+    let crashed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let alarm = crashed.clone();
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = crossterm::execute!(
@@ -1598,8 +1603,9 @@ pub async fn run(
         );
         let _ = crossterm::terminal::disable_raw_mode();
         prev(info);
+        alarm.notify_one();
     }));
-    let result = event_loop(&mut svc, approvals, opts, binding).await;
+    let result = event_loop(&mut svc, approvals, opts, binding, &crashed).await;
     // The terminal comes back first. The agent can take seconds to stop.
     drop(guard);
     stop(svc).await;
@@ -1629,6 +1635,7 @@ async fn event_loop(
     mut approvals: mpsc::UnboundedReceiver<ApprovalRequest>,
     opts: Options,
     binding: Option<termkey::Binding>,
+    crashed: &tokio::sync::Notify,
 ) -> std::io::Result<()> {
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(std::io::stdout()))?;
@@ -1658,6 +1665,9 @@ async fn event_loop(
         terminal.draw(|f| draw(f, &app))?;
         app.sync_terminal();
         tokio::select! {
+            () = crashed.notified() => {
+                return Err(std::io::Error::other("a task of buu panicked"));
+            }
             Some(Ok(ev)) = keys.next() => {
                 if let Event::Paste(text) = &ev {
                     app.paste(text);
