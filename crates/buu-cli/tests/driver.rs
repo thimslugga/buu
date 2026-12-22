@@ -252,6 +252,47 @@ async fn oneshot_print_separates_text_from_tool_markers() {
     assert!(err.contains("[write]") && err.contains("[edit]"), "{err}");
 }
 
+/// A writer whose reader is gone, such as the pipe of `buu -p .. | head -1`.
+struct Closed(std::io::ErrorKind);
+
+impl std::io::Write for Closed {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(self.0.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn oneshot_into(kind: std::io::ErrorKind, json: bool) -> i32 {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    let call = ToolUseBlock::new(
+        "write",
+        "t1",
+        json!({"path": file.to_str().unwrap(), "content": "x"}),
+    );
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::content([ContentBlock::text("first"), ContentBlock::ToolUse(call)]),
+        MockTurn::text("late").with_delay(std::time::Duration::from_secs(30)),
+    ]));
+    let svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    let (mut out, mut err) = (Closed(kind), Vec::new());
+    let run = run_oneshot(svc, "go".into(), json, &mut out, &mut err);
+    tokio::time::timeout(std::time::Duration::from_secs(10), run)
+        .await
+        .expect("the run stops when the output cannot be written")
+}
+
+#[tokio::test]
+async fn oneshot_stops_the_run_when_the_reader_of_the_output_is_gone() {
+    use std::io::ErrorKind::{BrokenPipe, StorageFull};
+    assert_eq!(oneshot_into(BrokenPipe, true).await, exit::OK);
+    assert_eq!(oneshot_into(BrokenPipe, false).await, exit::OK);
+    assert_eq!(oneshot_into(StorageFull, true).await, exit::AGENT_ERROR);
+}
+
 #[tokio::test]
 async fn model_errors_give_nonzero_exit() {
     let model = Arc::new(MockModel::from_turns([MockTurn::error(|| {

@@ -126,6 +126,10 @@ Scripts can depend on these codes.
 | `3`   | Configuration or start-up failure      |
 | `130` | Cancelled by the user                  |
 
+In print and JSON mode, a reader that closes the output cancels the run, as in
+`buu -p PROMPT | head -1`. The exit code is then `0`. Another failed write to the output
+also cancels the run, with the exit code `1`.
+
 ## Files and directories
 
 `CONFIG` is `$XDG_CONFIG_HOME/buu`, or `~/.config/buu`.

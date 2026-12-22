@@ -24,50 +24,16 @@ pub async fn run_oneshot(
     let _ = svc.commands.send(Command::Shutdown);
     let mut code = exit::AGENT_ERROR;
     while let Some(ev) = svc.events.recv().await {
-        if json {
-            if let Ok(line) = serde_json::to_string(&ev) {
-                let _ = writeln!(out, "{line}");
-                let _ = out.flush();
-            }
-        } else {
-            match &ev {
-                UiEvent::Text { text } => {
-                    let _ = write!(out, "{text}");
-                    let _ = out.flush();
-                }
-                UiEvent::ToolStart { name, .. } => {
-                    let _ = writeln!(err, "[{name}]");
-                }
-                UiEvent::ToolEnd {
-                    name, ok: false, ..
-                } => {
-                    let _ = writeln!(err, "[{name} failed]");
-                }
-                UiEvent::Notice { message } => {
-                    let _ = writeln!(err, "{message}");
-                }
-                UiEvent::Error { message } => {
-                    let _ = writeln!(err, "error: {message}");
-                }
-                UiEvent::Cancelled => {
-                    let _ = writeln!(err, "cancelled");
-                }
-                UiEvent::Done { .. } => {
-                    let _ = writeln!(out);
-                }
-                UiEvent::ToolEnd { .. }
-                | UiEvent::Usage { .. }
-                | UiEvent::Todos { .. }
-                | UiEvent::Setting { .. }
-                | UiEvent::Ponytail { .. }
-                | UiEvent::Lsp { .. }
-                | UiEvent::Goal { .. }
-                | UiEvent::AutoPrompt { .. }
-                | UiEvent::Aside { .. }
-                | UiEvent::AsideFailed { .. }
-                | UiEvent::AgentSwitched { .. }
-                | UiEvent::History { .. } => {}
-            }
+        if let Err(e) = print_event(&ev, json, out, err) {
+            // Nobody reads the output. The run stops, so that it uses no more tokens.
+            svc.cancel.notify_one();
+            code = if e.kind() == std::io::ErrorKind::BrokenPipe {
+                exit::OK
+            } else {
+                let _ = writeln!(err, "error: failed to write the output: {e}");
+                exit::AGENT_ERROR
+            };
+            break;
         }
         match ev {
             UiEvent::Done { .. } => code = exit::OK,
@@ -81,6 +47,61 @@ pub async fn run_oneshot(
     }
     let _ = svc.task.await;
     code
+}
+
+/// Writes one event of a one-shot run. Returns the error of a write to `out`. A write
+/// to `err` that fails is not an error: the output is what the caller reads.
+fn print_event(
+    ev: &UiEvent,
+    json: bool,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> std::io::Result<()> {
+    if json {
+        let line = serde_json::to_string(ev).map_err(std::io::Error::other)?;
+        writeln!(out, "{line}")?;
+        return out.flush();
+    }
+    match ev {
+        UiEvent::Text { text } => {
+            write!(out, "{text}")?;
+            out.flush()?;
+        }
+        UiEvent::ToolStart { name, .. } => {
+            let _ = writeln!(err, "[{name}]");
+        }
+        UiEvent::ToolEnd {
+            name, ok: false, ..
+        } => {
+            let _ = writeln!(err, "[{name} failed]");
+        }
+        UiEvent::Notice { message } => {
+            let _ = writeln!(err, "{message}");
+        }
+        UiEvent::Error { message } => {
+            let _ = writeln!(err, "error: {message}");
+        }
+        UiEvent::Cancelled => {
+            let _ = writeln!(err, "cancelled");
+        }
+        UiEvent::Done { .. } => {
+            writeln!(out)?;
+            out.flush()?;
+        }
+        UiEvent::ToolEnd { .. }
+        | UiEvent::Usage { .. }
+        | UiEvent::Todos { .. }
+        | UiEvent::Setting { .. }
+        | UiEvent::Ponytail { .. }
+        | UiEvent::Lsp { .. }
+        | UiEvent::Goal { .. }
+        | UiEvent::AutoPrompt { .. }
+        | UiEvent::Aside { .. }
+        | UiEvent::AsideFailed { .. }
+        | UiEvent::AgentSwitched { .. }
+        | UiEvent::History { .. } => {}
+    }
+    Ok(())
 }
 
 /// One input line of the RPC protocol.
