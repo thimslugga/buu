@@ -183,6 +183,7 @@ run offline and work without an API key.
 - `tests/instructions.rs`: parent `AGENTS.md` files in a nested crate. It holds one test,
   because the test changes the working directory of its process.
 - `tests/sandbox.rs`: real bubblewrap. The tests skip themselves when `bwrap` does not work.
+  With `BUU_REQUIRE_BWRAP` set, as in CI, they fail instead.
 - `tests/cli_tools.rs`: command-line tools run as real programs.
 - `tests/startup.rs`: a timing measurement, ignored by default. Run it with `just startup`.
 - `scripts/bench_tui.py`: starts the release binary in a pseudo-terminal and reports

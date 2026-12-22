@@ -24,13 +24,21 @@ fn shell_turn(id: &str, command: &str) -> MockTurn {
     ))])
 }
 
+/// The path of a `bwrap` that can start a sandbox, or `None` to skip the test. With
+/// `BUU_REQUIRE_BWRAP` set, as in CI, a missing one fails the test: a skip there would
+/// leave the sandbox with no test at all.
 fn bwrap_works() -> Option<String> {
-    let b = find_bwrap()?;
-    let ok = std::process::Command::new(&b)
-        .args(["--ro-bind", "/", "/", "true"])
-        .status()
-        .is_ok_and(|s| s.success());
-    ok.then_some(b)
+    let found = find_bwrap().filter(|b| {
+        std::process::Command::new(b)
+            .args(["--ro-bind", "/", "/", "true"])
+            .status()
+            .is_ok_and(|s| s.success())
+    });
+    assert!(
+        found.is_some() || std::env::var_os("BUU_REQUIRE_BWRAP").is_none(),
+        "BUU_REQUIRE_BWRAP is set, but bwrap is missing or cannot start a sandbox"
+    );
+    found
 }
 
 async fn run_shell(
@@ -83,6 +91,8 @@ async fn shell_is_confined_to_the_project_and_hides_protected_paths() {
     std::fs::write(proj_p.join("secrets/key"), "PRIVATE-KEY-MATERIAL").unwrap();
     let outside_file = outside.path().join("escaped.txt");
 
+    let pid = std::process::id();
+
     let entries = vec![".env".to_owned(), "secrets".to_owned()];
     let protect = Protect::new(entries.clone(), proj_p.to_path_buf(), None);
     let sb = ShellSandbox::new(bwrap, proj_p.to_path_buf(), vec![], &protect, &entries);
@@ -95,6 +105,12 @@ async fn shell_is_confined_to_the_project_and_hides_protected_paths() {
             &format!("echo x > {} && echo ESCAPED", outside_file.display()),
             "cat secrets/key; ls secrets; echo end",
             "cd .. && echo x > sibling.txt && echo ESCAPED2",
+            // The process of this test is outside the sandbox. Its `/proc` entry would
+            // give the real filesystem, with `.env` as it is on disk.
+            &format!(
+                "kill -0 {pid} 2>/dev/null && echo SEES-HOST; cat /proc/{pid}/root{}/.env; echo end",
+                proj_p.display()
+            ),
         ],
     )
     .await;
@@ -135,6 +151,12 @@ async fn shell_is_confined_to_the_project_and_hides_protected_paths() {
     // 4. `cd ..` does not give write access to the parent.
     assert!(!results[3].1.contains("ESCAPED2"), "{results:?}");
     assert!(!proj_p.parent().unwrap().join("sibling.txt").exists());
+    // 5. A process outside the sandbox is not visible, and its `/proc` entry is no way
+    // around the masks. A small process id can be one of the sandbox itself.
+    let host = &results[4].1;
+    assert!(host.contains("end"), "{host}");
+    assert!(!host.contains("hunter2"), "secret leaked: {host}");
+    assert!(pid < 100 || !host.contains("SEES-HOST"), "{host}");
 }
 
 async fn run_shell_named(proj: &Path, commands: &[&str]) -> Vec<(bool, String)> {

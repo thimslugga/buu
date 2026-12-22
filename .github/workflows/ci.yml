@@ -69,7 +69,17 @@ jobs:
           # Pull requests read the cache that main wrote, and do not write their own.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --all-targets -- -D warnings
+      # The sandbox tests run real bubblewrap. Ubuntu keeps a program without privileges
+      # out of a user namespace until this AppArmor setting is off.
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --locked --all-targets
+        env:
+          # A sandbox test fails, and does not skip itself, when bwrap does not work.
+          BUU_REQUIRE_BWRAP: "1"
 
   # The crate must compile on the `rust-version` in Cargo.toml. RUSTUP_TOOLCHAIN
   # overrides rust-toolchain.toml, which asks for stable.
