@@ -1174,8 +1174,6 @@ fn draw_conversation(f: &mut Frame, conv: Rect, app: &App) {
     }
 }
 
-/// The border of the composer. The top edge shows what is going on. The bottom
-/// edge names the project and branch on the left, and the model on the right.
 /// How long an approval ignores a "yes" after it appears. The user can be in the middle of
 /// a word, and a `y` typed for the input box must not approve a call that nobody read.
 const APPROVAL_GRACE: Duration = Duration::from_millis(600);
@@ -1242,6 +1240,8 @@ fn approval_window(rows: &[String], visible: usize, scroll: usize) -> (Vec<Strin
     (shown, scroll)
 }
 
+/// The border of the composer. The top edge shows what is going on. The bottom
+/// edge names the project and branch on the left, and the model on the right.
 fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
     let t = &app.theme;
     let dim = Style::new().fg(t.dim);
