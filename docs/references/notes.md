@@ -52,80 +52,162 @@ https://crates.io/crates/aws-sdk-bedrockruntime
 
 https://github.com/64bit/async-openai
 
+## Anthropic
+
+## Tokio
+
+https://tokio.rs/
+
+https://docs.rs/tokio/latest/tokio/
+
+https://tokio.rs/tokio/tutorial
+
 ## GUI
 
-https://gpui.rs
-
-https://gpui-kit.com
-
-https://pop-os.github.io/libcosmic-book/
-
-https://dioxuslabs.com/
-
-https://github.com/linebender/xilem
+- gpui: https://gpui.rs
+- gpui-kit: https://gpui-kit.com
+- libcosmic / iced: https://pop-os.github.io/libcosmic-book/; https://github.com/pop-os/libcosmic; https://pop-os.github.io/libcosmic/cosmic/
+- xilem: https://github.com/linebender/xilem
+- https://dioxuslabs.com/
+- tauri: https://v2.tauri.app/
 
 ## TUI
 
-https://ratatui.rs
-
-https://crates.io/crates/ratatui
-
-ratatui-textarea
-ratatui-image
-ansi-to-tui
+- ratatui: https://ratatui.rs; https://crates.io/crates/ratatui
+- ratatui-textarea
+- ratatui-image
+- ansi-to-tui
 
 ## Keyboard, Mouse and events
 
-crossterm
+- crossterm
 
 ## Terminal Emulation
 
-vt100
+- vt100: https://docs.rs/vt100/latest/vt100/
 
 ## Characters
 
-unicode-width
+- unicode-width
 
-## ACP
+## HTTP Requests
 
-https://crates.io/crates/agent-client-protocol
+- reqwest: https://github.com/seanmonstar/reqwest
+
+## llms.txt
+
+- https://llmstxt.org/index.html
+- https://llmstxt.org/nbdev.html
+
+## Agent Skills
+
+- https://agentskills.io/
+
+## Agent Plugins
+
+Agent Plugins is an open, vendor-neutral standard for packaging reusable components into portable plugins. Its version 1.0.0 specification defines a shared format for Agent Skills and MCP servers that compatible clients can discover and load consistently.
+
+- https://github.com/agentplugins/agent-plugins-spec
+
+https://agent-plugins.org/
 
 ## MCP
 
-https://github.com/modelcontextprotocol/rust-sdk
+- https://github.com/modelcontextprotocol/rust-sdk
+- https://modelcontextprotocol.io/docs/2026-07-28/getting-started/intro
+- https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation
+- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+- https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio
+- https://modelcontextprotocol.io/specification/2026-07-28/server/tools
+- https://modelcontextprotocol.io/specification/2026-07-28/schema
+- https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/schema/2026-07-28/schema.json
+- https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/api/openapi.yaml
+- https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev
+- https://github.com/anthropics/claude-plugins-official/tree/main/plugins/mcp-server-dev/skills
+
+## OpenAPI
+
+- https://github.com/OAI/OpenAPI-Specification/
+- https://spec.openapis.org/oas/v3.2.0.html
+
+## MCP Bundles
+
+MCP Bundles (.mcpb) are zip archives containing a local MCP server and a manifest.json that describes the server and its capabilities. The format is spiritually similar to Chrome extensions (.crx) or VS Code extensions (.vsix), enabling end users to install local MCP servers with a single click.
+
+- https://github.com/modelcontextprotocol/mcpb
+
+## MCP Apps
+
+- https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
+- https://modelcontextprotocol.io/extensions/apps/overview
+- https://apps.extensions.modelcontextprotocol.io/api/
+
+## LSP
+
+- https://microsoft.github.io/language-server-protocol/
+- https://microsoft.github.io/language-server-protocol/implementors/servers/
+- https://microsoft.github.io/language-server-protocol/implementors/tools/
+- https://microsoft.github.io/language-server-protocol/implementors/sdks/
+- https://lsp-devtools.readthedocs.io/en/latest/
+
+## ACP
+
+- https://agentclientprotocol.com/
+- https://crates.io/crates/agent-client-protocol
+- https://github.com/agentclientprotocol/rust-sdk/blob/main/examples/agent.rs
+- https://github.com/agentclientprotocol/rust-sdk/blob/main/examples/client.rs
+- https://github.com/agentclientprotocol/codex-acp
+- https://github.com/agentclientprotocol/claude-agent-acp
+
+## A2A
+
+- https://github.com/a2aproject/A2A
+- https://a2a-protocol.org/latest/specification/
+- https://a2a-protocol.org/latest/
+
+## AG-UI
+
+- https://github.com/ag-ui-protocol/ag-ui
+- https://docs.ag-ui.com/agentic-protocols
+- https://docs.ag-ui.com/introduction
+
+## Harbor (Benchmarking)
+
+- https://hub.harborframework.com/
+
+## Monty (Python Runtime)
+
+- https://github.com/pydantic/monty
+- https://pydantic.dev/docs/monty/quickstart/rust/
+
+## Strands Box
+
+- https://github.com/strands-agents/box
+
+## Strands Stash
+
+- https://github.com/strands-agents/stash
+- https://strandsagents.com/docs/user-guide/stash/integrations/strands-agents/
+- https://strandsagents.com/blog/introducing-strands-stash/
+
+## Strands Shell
+
+- https://github.com/strands-agents/shell
+- https://strandsagents.com/docs/user-guide/shell/
+
+## Strands Agent SOPs
+
+- https://github.com/strands-agents/agent-sop
+- 
+
+## Strands DevTools
+
+- https://github.com/strands-agents/devtools
 
 ## rig
 
-https://github.com/0xPlaygrounds/rig
+- https://github.com/0xPlaygrounds/rig
 
-## Box
+## Utils
 
-https://github.com/strands-agents/box
-
-## Monty (Python)
-
-https://github.com/pydantic/monty
-
-https://pydantic.dev/docs/monty/quickstart/rust/
-
-## Stash
-
-https://strandsagents.com/blog/introducing-strands-stash/
-
-https://strandsagents.com/docs/user-guide/stash/integrations/strands-agents/
-
-https://github.com/strands-agents/stash
-
-## Shell
-
-https://strandsagents.com/docs/user-guide/shell/
-
-https://github.com/strands-agents/shell
-
-## Agent SOPs
-
-https://github.com/strands-agents/agent-sop
-
-## DevTools
-
-https://github.com/strands-agents/devtools
+Use read-only inspection commands such as find, fd, rg, sed, jq, yq, type, file, delta, and git diff.

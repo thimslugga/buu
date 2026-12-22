@@ -2,7 +2,7 @@
 
 This file lists each contract that a user, a script or an editor can depend on. A
 change that adds, renames or removes an entry updates its table in the same change.
-`README.md` describes the behavior behind each entry.
+The guides in `README.md`, `USAGE.md`, `CONFIGURATION.md`, `SECURITY.md`, `EXTENDING.md` and `EDITORS.md` describe the behavior behind each entry.
 
 Source of truth for each table:
 
@@ -269,6 +269,27 @@ Other output:
 | `ready`            | `session`      | Once, at the start                          |
 | `approval_request` | `id`, `prompt` | A tool call needs approval                  |
 | `error`            | `message`      | An input line that buu cannot read          |
+
+### Event details
+
+The `output` of a `tool_end` holds at most about 4,000 characters. A longer output keeps
+its start and its end, with a line between them that counts what was left out. For
+`shell`, `output` is the text of stdout, then stderr, then `exit code N` when the command
+failed, and `ok` is false for a non-zero exit code.
+
+A `tool_start` or `tool_end` of a call made by a helper agent or by a Monty program has
+a `parent` field with the id of the `subagent` or `programmatic_tool_caller` call.
+
+A `tool_end` of a successful `write` or `edit` has a `diff` field with the unified diff
+of the file. `usage` reports the tokens of one model call: `input`, `output`,
+`cache_read`, `cache_write`, `total`, `context_window` and `ms`. `--json` prints the
+same events.
+
+A `todos` event has `items`, the model's whole to-do list after a change. Each item has
+`content`, `active_form` (the wording while in progress) and `status`: `pending`,
+`in_progress` or `completed`. An empty list means the model cleared it.
+
+A bad input line gets an `error` reply and the server keeps running.
 
 ## Agent Client Protocol
 

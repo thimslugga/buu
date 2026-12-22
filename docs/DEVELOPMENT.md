@@ -1,6 +1,6 @@
 # Development
 
-How to build, test, and change buu. For how to use it, see the [README](../README.md).
+How to build, test, and change buu. For how to use it, see the [README](../README.md) and the guides in this directory.
 Coding agents start with [AGENTS.md](../AGENTS.md).
 
 ## Prerequisites

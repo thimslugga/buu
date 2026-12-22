@@ -1,7 +1,7 @@
 # AGENTS.md - Agent instructions
 
 buu is a terminal coding agent in Rust, built on the Strands harness crates.
-`README.md` is for users and `docs/DEVELOPMENT.md` is for contributors.
+`README.md` and the guides in `docs/` (`USAGE.md`, `CONFIGURATION.md`, `SECURITY.md`, `EXTENDING.md`, `EDITORS.md`) are for users and `docs/DEVELOPMENT.md` is for contributors.
 
 ## Project layout
 
