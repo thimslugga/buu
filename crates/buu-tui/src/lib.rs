@@ -556,6 +556,8 @@ impl App {
                 self.scroll = 0;
             }
             UiEvent::AgentSwitched { info } => self.agent_switched(info),
+            // Only RPC asks for it.
+            UiEvent::History { .. } => {}
             UiEvent::Notice { message } => {
                 if let Some(m) = message.strip_prefix("model: ") {
                     m.clone_into(&mut self.model);

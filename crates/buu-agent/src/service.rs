@@ -49,6 +49,8 @@ pub enum Command {
     Fork,
     /// Summarize the conversation to free context.
     Compact,
+    /// Send the conversation so far as `UiEvent::History`.
+    History,
     /// Switch to an agent profile, or to none. See `spawn_with`.
     SwitchAgent(Option<String>),
     /// Write the conversation to a new Markdown file at this path.
@@ -228,6 +230,13 @@ impl Worker {
             Command::Compact => match self.driver.compact().await {
                 Ok(report) => self.notice(report),
                 Err(e) => self.notice(format!("compact failed: {e}")),
+            },
+            Command::History => match self.driver.history().await {
+                Ok(items) => self.send(UiEvent::History {
+                    session: self.driver.session_id().to_owned(),
+                    items,
+                }),
+                Err(e) => self.notice(format!("history failed: {e}")),
             },
             Command::Fork => match self.driver.fork().await {
                 Ok(id) => self.notice(format!("session: {id}")),

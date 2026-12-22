@@ -65,7 +65,8 @@ pub async fn run_oneshot(
                 | UiEvent::AutoPrompt { .. }
                 | UiEvent::Aside { .. }
                 | UiEvent::AsideFailed { .. }
-                | UiEvent::AgentSwitched { .. } => {}
+                | UiEvent::AgentSwitched { .. }
+                | UiEvent::History { .. } => {}
             }
         }
         match ev {
@@ -92,6 +93,7 @@ enum RpcIn {
     NewSession,
     Fork,
     Compact,
+    History,
     Resume { id: String },
     Approval { id: u64, approve: bool },
     Shutdown,
@@ -133,6 +135,9 @@ where
                     Ok(RpcIn::Model { model }) => { let _ = svc.commands.send(Command::SwitchModel(model)); }
                     Ok(RpcIn::Compact) => {
                         let _ = svc.commands.send(Command::Compact);
+                    }
+                    Ok(RpcIn::History) => {
+                        let _ = svc.commands.send(Command::History);
                     }
                     Ok(RpcIn::Fork) => {
                         let _ = svc.commands.send(Command::Fork);

@@ -503,7 +503,8 @@ fn on_event(sid: &str, session: &mut Session, ev: UiEvent) -> Vec<Value> {
         | UiEvent::AutoPrompt { .. }
         | UiEvent::Aside { .. }
         | UiEvent::AsideFailed { .. }
-        | UiEvent::AgentSwitched { .. } => {
+        | UiEvent::AgentSwitched { .. }
+        | UiEvent::History { .. } => {
             return Vec::new();
         }
         UiEvent::Done { stop_reason } => Ok(if stop_reason == "MaxTokens" {

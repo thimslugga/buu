@@ -332,6 +332,118 @@ async fn rpc_round_trip() {
     assert_eq!(server.await.unwrap(), exit::OK);
 }
 
+/// Sends the RPC lines and a shutdown to a server for `driver`, and returns its output.
+async fn rpc_session(driver: AgentDriver, input: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let session = driver.session_id().to_owned();
+    let (_atx, arx) = mpsc::unbounded_channel();
+    let (mut client_w, server_r) = tokio::io::duplex(8192);
+    let (server_w, client_r) = tokio::io::duplex(8192);
+    let server = tokio::spawn(serve_rpc(
+        service::spawn(driver),
+        arx,
+        session,
+        BufReader::new(server_r),
+        server_w,
+    ));
+    let expected = input.iter().filter(|v| v["type"] == "history").count();
+    for line in input {
+        client_w
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    let mut lines = BufReader::new(client_r).lines();
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    while out.iter().filter(|v| v["type"] == "history").count() < expected {
+        let line = tokio::time::timeout(std::time::Duration::from_secs(10), lines.next_line())
+            .await
+            .unwrap_or_else(|_| panic!("no history in {out:?}"))
+            .unwrap()
+            .unwrap();
+        out.push(serde_json::from_str(&line).unwrap());
+    }
+    client_w
+        .write_all(b"{\"type\":\"shutdown\"}\n")
+        .await
+        .unwrap();
+    assert_eq!(server.await.unwrap(), exit::OK);
+    out
+}
+
+#[tokio::test]
+async fn rpc_history_returns_the_saved_conversation_after_a_resume() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    let saved = |model: &Arc<MockModel>, id: &str| DriverOptions {
+        sessions: true,
+        session_id: Some(id.into()),
+        session_dir: Some(dir.path().join("sessions")),
+        ..opts(model)
+    };
+    let model = write_edit_script(file.to_str().unwrap());
+    let mut driver = AgentDriver::new(saved(&model, "first001")).await.unwrap();
+    collect(&mut driver, "make the file").await;
+    driver.shutdown().await.unwrap();
+
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("unused")]));
+    let driver = AgentDriver::new(saved(&model, "second02")).await.unwrap();
+    let out = rpc_session(
+        driver,
+        &[
+            json!({"type": "history"}),
+            json!({"type": "resume", "id": "first001"}),
+            json!({"type": "history"}),
+        ],
+    )
+    .await;
+    let found: Vec<_> = out.iter().filter(|v| v["type"] == "history").collect();
+    assert_eq!(
+        *found[0],
+        json!({"type": "history", "session": "second02", "items": []})
+    );
+
+    assert_eq!(found[1]["session"], "first001");
+    let items = found[1]["items"].as_array().unwrap();
+    assert_eq!(items[0], json!({"type": "user", "text": "make the file"}));
+    let kinds: Vec<_> = items.iter().map(|v| v["type"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "user",
+            "tool_start",
+            "tool_end",
+            "tool_start",
+            "tool_end",
+            "text"
+        ],
+        "{items:?}"
+    );
+    assert_eq!(items[1]["name"], "write");
+    assert_eq!(items[2]["id"], items[1]["id"]);
+    assert_eq!(items[2]["ok"], true);
+    assert!(model.requests().is_empty(), "history calls no model");
+}
+
+#[tokio::test]
+async fn rpc_history_waits_for_the_prompt_before_it() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("pong").with_delay(std::time::Duration::from_millis(200))
+    ]));
+    let driver = AgentDriver::new(opts(&model)).await.unwrap();
+    let out = rpc_session(
+        driver,
+        &[
+            json!({"type": "prompt", "text": "ping"}),
+            json!({"type": "history"}),
+        ],
+    )
+    .await;
+    assert_eq!(
+        out.last().unwrap()["items"],
+        json!([{"type": "user", "text": "ping"}, {"type": "text", "text": "pong"}])
+    );
+}
+
 #[tokio::test]
 async fn cancel_stops_the_run_and_drops_queued_prompts() {
     let model = Arc::new(MockModel::from_turns([

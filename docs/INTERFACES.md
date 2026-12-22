@@ -234,6 +234,7 @@ events. Each object has a `type` field.
 | `lsp`            | `servers`: the names of the language servers that run                                                      | No         |
 | `agent_switched` | `info`: the profile, its description, model, theme, sidebar, MCP servers, skills and the rows of `/config` | No         |
 | `setting`        | `key`, `value`                                                                                             | No         |
+| `history`        | `session`, `items`: the conversation so far, oldest first. The answer to the RPC message `history`         | No         |
 | `notice`         | `message`                                                                                                  | No         |
 | `done`           | `stop_reason`                                                                                              | Yes        |
 | `cancelled`      | none                                                                                                       | Yes        |
@@ -243,6 +244,12 @@ A `setting` event reports that the running agent changed a key after a `/config`
 Only the interactive UI sends the request that causes one. The `status` of a to-do item is `pending`, `in_progress` or `completed`. `parent` is the
 `id` of the `subagent` or `programmatic_tool_caller` call that made the nested call.
 When the SDK does not know the context window, `context_window` is `null`.
+
+Each item of a `history` event is `{"type":"user","text":..}` for a prompt, or a `text`,
+`tool_start` or `tool_end` event. These `tool_end` events have no `diff`. Send `history`
+after `resume`, or at the start of `buu --rpc --resume ID`, to show the saved
+conversation. During a run, the answer comes after the run ends. If buu can't read the
+conversation, it sends a `notice` that starts with `history failed:`.
 
 ## RPC protocol
 
@@ -259,6 +266,7 @@ Input:
 | `resume`      | `id`            | Switches to a saved session                    |
 | `fork`        | none            | Copies the session and continues in the copy   |
 | `compact`     | none            | Replaces older turns with a summary            |
+| `history`     | none            | Sends the conversation so far                  |
 | `approval`    | `id`, `approve` | Answers an `approval_request`                  |
 | `shutdown`    | none            | Stops the server                               |
 

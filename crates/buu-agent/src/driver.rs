@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use futures::StreamExt;
-use serde::Serialize;
+use serde::ser::SerializeStruct;
+use serde::{Serialize, Serializer};
 use strands::agent::LocalAgent;
 use strands::hooks::{AfterToolCallEvent, BeforeToolCallEvent};
 use strands::plugins::Plugin;
@@ -331,6 +332,11 @@ pub enum UiEvent {
     AsideFailed { question: String, error: String },
     /// The agent profile changed. Not terminal.
     AgentSwitched { info: crate::service::AgentInfo },
+    /// The conversation so far, oldest first, as `Command::History` asked. Not terminal.
+    History {
+        session: String,
+        items: Vec<HistoryItem>,
+    },
 }
 
 impl UiEvent {
@@ -344,12 +350,21 @@ impl UiEvent {
 }
 
 /// One entry of a restored conversation, for a front end that shows it again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// In JSON, a user entry is `{"type":"user","text":..}` and the others are events.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 pub enum HistoryItem {
     /// What the user wrote.
-    User(String),
+    User(#[serde(serialize_with = "serialize_user")] String),
     /// What the agent did: `Text`, `ToolStart` or `ToolEnd`.
     Agent(UiEvent),
+}
+
+fn serialize_user<S: Serializer>(text: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    let mut item = serializer.serialize_struct("User", 2)?;
+    item.serialize_field("type", "user")?;
+    item.serialize_field("text", text)?;
+    item.end()
 }
 
 /// A request for the user to approve a tool call.
