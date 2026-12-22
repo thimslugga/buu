@@ -1076,12 +1076,13 @@ pub fn draw(f: &mut Frame, app: &App) {
             .collect(),
     };
     let visible = usize::from(input.height.saturating_sub(2));
-    // Typed text follows the cursor (show the tail); an approval prompt is read
-    // from the top.
+    // The rows of a long input end at the row of the cursor, so the cursor is always in
+    // view: the last rows while the user types at the end, and the first rows after a
+    // move to the start. An approval prompt is cut to its box before this point.
     let skip = if app.approval.is_some() {
         0
     } else {
-        body.len().saturating_sub(visible)
+        (cur.0 + 1).saturating_sub(visible)
     };
     f.render_widget(
         Paragraph::new(body[skip..].to_vec()).block(composer_frame(app, main.width, side_w > 0)),
@@ -2684,6 +2685,19 @@ mod tests {
         // Down with no step before it changes nothing.
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.input, "a draft");
+    }
+
+    #[test]
+    fn a_long_input_shows_the_rows_around_the_cursor() {
+        let mut app = App::new("m".into(), "s".into());
+        app.paste("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8");
+        // The cursor is at the end: the last rows show.
+        let s = screen(&app, 80, 24);
+        assert!(s.contains("l8") && !s.contains("l1"), "{s}");
+        // At the start, the first rows show, with the cursor on the first one.
+        app.cursor = 0;
+        let s = screen(&app, 80, 24);
+        assert!(s.contains("› l1") && !s.contains("l8"), "{s}");
     }
 
     #[test]
