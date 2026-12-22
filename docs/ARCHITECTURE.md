@@ -135,7 +135,8 @@ Credentials come from the environment and are not part of the configuration.
 - **Exposes:** `Terminal` (start a program, write keys, resize, read the screen, scroll the
   view, read the unread mark and the end of the program).
 - **Depends on:** `portable-pty` and `vt100`. A thread reads the output, and a callback
-  wakes the front end. It has no async code and no Strands type. The shell belongs to
+  wakes the front end. The keys go out on a second thread, because a write waits when
+  the program does not read. It has no async code and no Strands type. The shell belongs to
   the user: it runs outside the sandbox, the approvals and the `protect` list.
 
 ### `buu-agent`

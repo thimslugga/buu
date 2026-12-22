@@ -121,7 +121,7 @@ optional front ends.
 | `buu-agent`  | `cli_tools.rs`    | Command-line tool definitions and execution                                                                       |
 | `buu-lsp`    | `client.rs`       | The client: handshake, file text, diagnostics, shutdown                                                           |
 | `buu-lsp`    | `frame.rs`        | The `Content-Length` framing of the messages                                                                      |
-| `buu-term`   | `lib.rs`          | `Terminal`: the shell in a pseudo-terminal, the reader thread and the `vt100` screen                              |
+| `buu-term`   | `lib.rs`          | `Terminal`: the shell in a pseudo-terminal, the reader and writer threads and the `vt100` screen                  |
 | `buu-syntax` | `lib.rs`          | `Language`, from the file extension, and the bounded parse                                                        |
 | `buu-syntax` | `outline.rs`      | The symbols of a text, with line ranges and depth                                                                 |
 | `buu-syntax` | `errors.rs`       | The syntax errors of a text: error and missing nodes                                                              |

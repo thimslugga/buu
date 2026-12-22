@@ -2,7 +2,8 @@
 //!
 //! `Terminal::spawn` starts a program in a pseudo-terminal. A thread reads its output into a
 //! `vt100` parser, and a front end reads the screen with [`Terminal::screen`] and sends
-//! keys with [`Terminal::write`]. The crate knows nothing about the agent or the UI.
+//! keys with [`Terminal::write`]. A second thread writes the keys, so a program that does
+//! not read does not hold the front end. The crate knows nothing about the agent or the UI.
 
 use std::io::{Read, Write};
 use std::num::NonZeroU16;
@@ -40,7 +41,9 @@ struct Flags {
 /// A program in a pseudo-terminal.
 pub struct Terminal {
     parser: Arc<Mutex<vt100::Parser>>,
-    writer: Box<dyn Write + Send>,
+    /// The keys for the writer thread. A write to the terminal waits when the program
+    /// does not read, and the caller is a UI loop.
+    keys: std::sync::mpsc::Sender<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     flags: Arc<Flags>,
@@ -95,10 +98,25 @@ impl Terminal {
             .master
             .try_clone_reader()
             .map_err(|e| Error::Pty(e.to_string()))?;
-        let writer = pair
+        let mut writer = pair
             .master
             .take_writer()
             .map_err(|e| Error::Pty(e.to_string()))?;
+        let (keys, typed) = std::sync::mpsc::channel::<Vec<u8>>();
+        std::thread::Builder::new()
+            .name("buu-term-keys".into())
+            .spawn(move || {
+                // The loop ends when the terminal is dropped or the program has gone.
+                for bytes in typed {
+                    if writer
+                        .write_all(&bytes)
+                        .and_then(|()| writer.flush())
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })?;
 
         let (r, c) = dims(rows, cols);
         let parser = Arc::new(Mutex::new(vt100::Parser::new(r, c, SCROLLBACK)));
@@ -123,21 +141,23 @@ impl Terminal {
             })?;
         Ok(Self {
             parser,
-            writer,
+            keys,
             master: pair.master,
             child,
             flags,
         })
     }
 
-    /// Sends bytes to the program, as keys.
+    /// Sends bytes to the program, as keys. The call does not wait for the program to
+    /// read them.
     ///
     /// # Errors
     ///
     /// Returns an I/O error when the program has gone.
-    pub fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        self.writer.write_all(bytes)?;
-        self.writer.flush()?;
+    pub fn write(&self, bytes: &[u8]) -> Result<(), Error> {
+        self.keys
+            .send(bytes.to_vec())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
         Ok(())
     }
 
@@ -232,10 +252,27 @@ mod tests {
 
     #[test]
     fn keys_reach_the_program() {
-        let mut t = spawn("cat", &[], (24, 80));
+        let t = spawn("cat", &[], (24, 80));
         t.write(b"abc\n").unwrap();
         let text = until(&t, |s| s.contains("abc"));
         assert!(text.contains("abc"), "{text:?}");
+    }
+
+    #[test]
+    fn a_write_returns_when_the_program_does_not_read() {
+        // The program reads nothing, so the terminal driver cannot take a megabyte.
+        let t = spawn("sh", &["-c", "stty raw; sleep 30"], (24, 80));
+        std::thread::sleep(Duration::from_millis(300));
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = t.write(&vec![b'x'; 1 << 20]).is_ok();
+            let _ = done.send(result);
+        });
+        assert_eq!(
+            wait.recv_timeout(Duration::from_secs(3)),
+            Ok(true),
+            "the write does not wait for the program"
+        );
     }
 
     #[test]
