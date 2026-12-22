@@ -96,7 +96,15 @@ where
     loop {
         tokio::select! {
             line = lines.next_line() => {
-                let Ok(Some(line)) = line else { break };
+                let line = match line {
+                    Ok(Some(line)) => line,
+                    // The reader took the whole line, so the next one is read as usual.
+                    Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                        send(&mut output, &error(&Value::Null, code::PARSE, &format!("bad input: {e}"))).await;
+                        continue;
+                    }
+                    Ok(None) | Err(_) => break,
+                };
                 if line.trim().is_empty() { continue }
                 let msg = match serde_json::from_str::<Value>(&line) {
                     Ok(v) if v.is_object() => v,
@@ -179,13 +187,18 @@ where
 
     // Pending approvals are denied by dropping their senders.
     drop(waiting);
+    stop(sessions).await;
+    exit::OK
+}
+
+/// Cancels each session and waits for its tasks to end.
+async fn stop(sessions: HashMap<String, Session>) {
     for (_, s) in sessions {
         s.cancel.notify_one();
         let _ = s.commands.send(Command::Shutdown);
         let _ = s.agent.await;
         let _ = s.pump.await;
     }
-    exit::OK
 }
 
 async fn send<W: AsyncWrite + Unpin>(w: &mut W, v: &Value) {

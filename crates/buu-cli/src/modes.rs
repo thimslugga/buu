@@ -127,7 +127,15 @@ where
     loop {
         tokio::select! {
             line = lines.next_line() => {
-                let Ok(Some(line)) = line else { break };
+                let line = match line {
+                    Ok(Some(line)) => line,
+                    // The reader took the whole line, so the next one is read as usual.
+                    Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                        emit(&mut output, json!({"type": "error", "message": format!("bad input: {e}")})).await;
+                        continue;
+                    }
+                    Ok(None) | Err(_) => break,
+                };
                 if line.trim().is_empty() { continue }
                 match serde_json::from_str::<RpcIn>(&line) {
                     Ok(RpcIn::Prompt { text }) => { let _ = svc.commands.send(Command::Prompt(text)); }

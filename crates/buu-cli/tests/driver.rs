@@ -309,6 +309,14 @@ async fn rpc_round_trip() {
         serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
     assert_eq!(bad["type"], "error");
 
+    // A line that is not UTF-8 is a bad line too, and not the end of the input.
+    w.write_all(b"caf\xe9\n").await.unwrap();
+    let bad = tokio::time::timeout(std::time::Duration::from_secs(10), lines.next_line())
+        .await
+        .expect("the server answers a line that is not UTF-8");
+    let bad: serde_json::Value = serde_json::from_str(&bad.unwrap().unwrap()).unwrap();
+    assert_eq!(bad["type"], "error");
+
     w.write_all(b"{\"type\":\"prompt\",\"text\":\"ping\"}\n")
         .await
         .unwrap();
