@@ -379,13 +379,30 @@ fn load_template(dirs: &CommandDirs, name: &str) -> Option<String> {
     })
 }
 
-/// Fills `$ARGUMENTS` and `$1`..`$9` in a template.
+/// Fills `$ARGUMENTS` and `$1`..`$9` in a template. The template is read one time, so a
+/// `$1` in the arguments of the user stays as text.
 pub fn expand(template: &str, args: &str) -> String {
     let words: Vec<&str> = args.split_whitespace().collect();
-    let mut out = template.replace("$ARGUMENTS", args);
-    for i in (1..=9).rev() {
-        out = out.replace(&format!("${i}"), words.get(i - 1).copied().unwrap_or(""));
+    let mut out = String::with_capacity(template.len() + args.len());
+    let mut rest = template;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 1..];
+        if let Some(after) = tail.strip_prefix("ARGUMENTS") {
+            out.push_str(args);
+            rest = after;
+        } else if let Some(n) = tail.chars().next().and_then(|c| c.to_digit(10))
+            && n > 0
+        {
+            let word = usize::try_from(n - 1).ok().and_then(|i| words.get(i));
+            out.push_str(word.copied().unwrap_or(""));
+            rest = &tail[1..];
+        } else {
+            out.push('$');
+            rest = tail;
+        }
     }
+    out.push_str(rest);
     out
 }
 
@@ -540,6 +557,18 @@ mod tests {
             ),
             Action::Prompt("Fix bug in main.rs. All: bug main.rs".into())
         );
+    }
+
+    #[test]
+    fn a_placeholder_in_the_arguments_is_text() {
+        assert_eq!(
+            expand("Review: $ARGUMENTS", "why does awk '{print $1}' fail"),
+            "Review: why does awk '{print $1}' fail"
+        );
+        assert_eq!(expand("$2 then $1", "$1 b"), "b then $1");
+        // A word that is missing is empty, and other `$` text stays.
+        assert_eq!(expand("$1 costs $5 and $", "tea"), "tea costs  and $");
+        assert_eq!(expand("$0 $x $ARG é$1", "a"), "$0 $x $ARG éa");
     }
 
     #[test]
