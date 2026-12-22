@@ -162,11 +162,19 @@ async fn run(
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| ToolError::msg(format!("cannot start {command}: {e}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // A program that ignores its input may close stdin early; that is fine.
-        let _ = stdin.write_all(input.to_string().as_bytes()).await;
-    }
-    let out = tokio::time::timeout(timeout, child.wait_with_output())
+    let stdin = child.stdin.take();
+    let body = input.to_string();
+    let feed = async move {
+        if let Some(mut stdin) = stdin {
+            // A program that ignores its input may close stdin early; that is fine.
+            let _ = stdin.write_all(body.as_bytes()).await;
+        }
+    };
+    // The write and the read run together, both under the timeout. A pipe holds about
+    // 64 KiB: a write that ends first blocks on a program that answers before it has
+    // read all of its input, or that never reads.
+    let both = async { tokio::join!(feed, child.wait_with_output()).1 };
+    let out = tokio::time::timeout(timeout, both)
         .await
         .map_err(|_| ToolError::msg(format!("{command} timed out after {}s", timeout.as_secs())))?
         .map_err(|e| ToolError::msg(format!("{command} failed: {e}")))?;
@@ -256,6 +264,37 @@ mod tests {
         assert_eq!(l.warnings.len(), 5, "{:?}", l.warnings);
         assert!(l.warnings.iter().any(|w| w.contains("built-in")));
         assert!(l.warnings.iter().any(|w| w.contains("duplicate")));
+    }
+
+    /// More than a pipe holds, so a program that does not read blocks the writer.
+    fn large_input() -> serde_json::Value {
+        serde_json::json!({"text": "x".repeat(300_000)})
+    }
+
+    #[tokio::test]
+    async fn a_large_input_reaches_a_program_that_answers_while_it_reads() {
+        let input = large_input();
+        let call = run("cat", &[], &input, Duration::from_secs(5));
+        let out = tokio::time::timeout(Duration::from_secs(20), call)
+            .await
+            .expect("the tool call hung")
+            .unwrap();
+        assert!(out.ends_with("[output truncated]"), "{}", out.len());
+    }
+
+    #[tokio::test]
+    async fn the_timeout_covers_a_program_that_never_reads_its_input() {
+        let args = ["30".to_owned()];
+        let input = large_input();
+        let call = run("sleep", &args, &input, Duration::from_secs(1));
+        let error = tokio::time::timeout(Duration::from_secs(20), call)
+            .await
+            .expect("the tool call hung")
+            .unwrap_err();
+        assert!(
+            format!("{error:?}").contains("timed out after 1s"),
+            "{error:?}"
+        );
     }
 
     #[test]
