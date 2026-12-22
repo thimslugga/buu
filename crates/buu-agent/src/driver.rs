@@ -1162,14 +1162,15 @@ impl AgentDriver {
             true,
         )
         .await?;
-        let old = std::mem::replace(&mut self.agent, agent);
-        let mut old = old;
+        let mut old = std::mem::replace(&mut self.agent, agent);
         self.activity.forget_todos();
-        old.shutdown().await?;
+        // The new agent is in place, so the fields follow it before the old agent shuts
+        // down. A failed shutdown is still an error, but the driver describes the agent
+        // that it has.
         self.applied = opts.ponytail;
         self.opts = opts;
         self.session_id = id;
-        Ok(())
+        old.shutdown().await
     }
 
     /// The ponytail level of this session: the level saved in the app state of the agent,
