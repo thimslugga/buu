@@ -21,10 +21,14 @@ sandbox = false                                    # run shell commands in bubbl
 sandbox_offline = false                            # true cuts the network in the sandbox, and needs sandbox = true
 sandbox_rw = ["~/.cargo"]                          # extra writable paths in the sandbox
 protect = [".env", ".env.prod", ".git", "~/.ssh"]  # never read, written or edited
-skills = ["/home/<user>/skills"]
-mcp_servers = "/home/<user>/.config/buu/mcp.json"  # {"name": {...}} map
+skills = ["~/skills"]
+mcp_servers = "~/.config/buu/mcp.json"             # {"name": {...}} map
 policy = "~/.config/buu/policy.cedar"              # Cedar policy for tool calls, see SECURITY.md
 ```
+
+In `skills`, `mcp_servers`, `policy` and `sandbox_rw`, a leading `~/` is your home
+directory. A relative path there is relative to the directory where buu starts, not to
+the configuration file. Use `~/` or an absolute path for a file that each project shares.
 
 buu loads the `AGENTS.md` of the working directory. Inside a git repository it also loads
 the `AGENTS.md` files of the directories above it, from the repository root down. A crate

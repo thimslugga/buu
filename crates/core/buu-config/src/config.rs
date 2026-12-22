@@ -303,6 +303,15 @@ pub fn skill_names(dirs: &[PathBuf]) -> Vec<String> {
     names
 }
 
+/// `path` with a leading `~` replaced by `home`. No shell expands a path of the
+/// configuration file.
+pub fn expand_home(path: &Path, home: Option<&Path>) -> PathBuf {
+    match (path.strip_prefix("~"), home) {
+        (Ok(rest), Some(home)) => home.join(rest),
+        _ => path.to_owned(),
+    }
+}
+
 fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
     match std::env::var_os(var) {
         Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
@@ -373,6 +382,22 @@ mod tests {
         assert_eq!(Config::default().syntax, None);
         let c = Config::parse("syntax = false\n").unwrap();
         assert_eq!(c.syntax, Some(false));
+    }
+
+    #[test]
+    fn a_leading_tilde_is_the_home_directory() {
+        let home = Some(Path::new("/h"));
+        let at = |p: &str| expand_home(Path::new(p), home);
+        assert_eq!(at("~/skills"), Path::new("/h/skills"));
+        assert_eq!(at("~"), Path::new("/h"));
+        assert_eq!(at("/abs/x"), Path::new("/abs/x"));
+        assert_eq!(at("rel/x"), Path::new("rel/x"));
+        assert_eq!(
+            at("~other/x"),
+            Path::new("~other/x"),
+            "not the home of this user"
+        );
+        assert_eq!(expand_home(Path::new("~/x"), None), Path::new("~/x"));
     }
 
     #[test]

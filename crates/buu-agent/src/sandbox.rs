@@ -232,10 +232,7 @@ impl Extension for SandboxExtension {
 pub fn expand_rw(entries: &[PathBuf], home: Option<&Path>) -> Vec<PathBuf> {
     entries
         .iter()
-        .map(|p| match (p.strip_prefix("~"), home) {
-            (Ok(rest), Some(h)) => h.join(rest),
-            _ => p.clone(),
-        })
+        .map(|p| buu_config::config::expand_home(p, home))
         .collect()
 }
 

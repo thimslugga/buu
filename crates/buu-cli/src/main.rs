@@ -270,15 +270,15 @@ fn driver_options(
         .or(cfg.model.clone())
         .or_else(|| model_default().map(|(model, _)| model.to_owned()));
     let cwd = std::env::current_dir().unwrap_or_default();
-    let mut skill_dirs = cfg.skills.clone();
-    skill_dirs.extend(cli.skills.clone());
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let (skill_dirs, mcp_servers) = skills_and_mcp(cli, cfg, home.as_deref());
     let skill_dirs = config::skill_dirs(skill_dirs, config::user_skills_dir(), &cwd);
     Ok(DriverOptions {
         model,
         effort: cli.model_effort.clone().or(cfg.model_effort.clone()),
         sessions: !cli.ephemeral_session,
         session_id: Some(session_id),
-        mcp_servers: cli.mcp.clone().or(cfg.mcp_servers.clone()),
+        mcp_servers,
         skill_dirs,
         parent_instructions: buu_config::instructions::render(
             &buu_config::instructions::load_with_user(&cwd, config::user_instructions().as_deref()),
@@ -710,12 +710,30 @@ fn sidebar_names(
 fn policy_path(cli: &Cli, cfg: &Config) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     cli.policy
+        .as_ref()
+        .or(cfg.policy.as_ref())
+        .map(|p| config::expand_home(p, home.as_deref()))
+}
+
+/// The skill directories and the MCP file of the config and the command line. A leading
+/// `~/` in the config means the home directory.
+fn skills_and_mcp(
+    cli: &Cli,
+    cfg: &Config,
+    home: Option<&std::path::Path>,
+) -> (Vec<PathBuf>, Option<PathBuf>) {
+    let at_home = |p: &PathBuf| config::expand_home(p, home);
+    let skills = cfg
+        .skills
+        .iter()
+        .map(at_home)
+        .chain(cli.skills.iter().cloned())
+        .collect();
+    let mcp = cli
+        .mcp
         .clone()
-        .or(cfg.policy.clone())
-        .map(|p| match (p.strip_prefix("~"), &home) {
-            (Ok(rest), Some(h)) => h.join(rest),
-            _ => p,
-        })
+        .or_else(|| cfg.mcp_servers.as_ref().map(at_home));
+    (skills, mcp)
 }
 
 /// Notes for the start of the interactive UI about how Monty runs.
@@ -873,6 +891,25 @@ mod tests {
     fn an_empty_answer_is_a_yes() {
         assert!(is_yes("\n") && is_yes(" Y\n") && is_yes("yes"));
         assert!(!is_yes("n\n") && !is_yes("no") && !is_yes("maybe"));
+    }
+
+    #[test]
+    fn a_path_of_the_config_can_start_at_the_home_directory() {
+        use clap::Parser as _;
+        let cfg = Config {
+            skills: vec!["~/skills".into(), "local".into()],
+            mcp_servers: Some("~/mcp.json".into()),
+            ..Config::default()
+        };
+        let home = std::path::Path::new("/h");
+        let cli = Cli::parse_from(["buu", "--skills", "/flag"]);
+        let (skills, mcp) = skills_and_mcp(&cli, &cfg, Some(home));
+        assert_eq!(skills, ["/h/skills", "local", "/flag"].map(PathBuf::from));
+        assert_eq!(mcp, Some(PathBuf::from("/h/mcp.json")));
+        // The command line replaces the MCP file of the config.
+        let cli = Cli::parse_from(["buu", "--mcp", "/flag.json"]);
+        let (_, mcp) = skills_and_mcp(&cli, &cfg, Some(home));
+        assert_eq!(mcp, Some(PathBuf::from("/flag.json")));
     }
 
     #[test]
