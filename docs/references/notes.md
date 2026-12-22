@@ -3,15 +3,18 @@
 
 ## Strands agents and harness (Rust)
 
+https://strandsagents.com/
+https://github.com/strands-agents/harness-sdk
+https://github.com/strands-agents/harness-sdk/blob/main/harness-rs/docs/DIVERGENCES.md
+https://strandsagents.com/docs/user-guide/harness/versioning/
+https://github.com/strands-agents/samples
+https://crates.io/crates/strands-harness -  A batteries-included agent, built on the Strands Harness SDK.
+https://crates.io/crates/strands - Strands Agents SDK for Rust: a model-driven approach to building AI agents
+https://crates.io/crates/strands-macros -  A model-driven approach to building AI agents in Rust.
+https://docs.rs/strands-harness
+https://strandsagents.com/docs/user-guide/harness/
 https://strandsagents.com/blog/strands-agents-rust-harness-sdk/
 
-https://strandsagents.com/docs/user-guide/harness/
-
-https://github.com/strands-agents/harness-sdk
-
-https://crates.io/crates/strands
-
-https://crates.io/crates/strands-harness
 
 The built-in tools are shell, read, write, edit, web_fetch, web_search, programmatic_tool_caller, and subagent, all on by default. Pass a subset with the built-in-tools option to narrow the set, or an empty list to disable all built-ins and bring your own:
 
@@ -74,6 +77,7 @@ https://tokio.rs/tokio/tutorial
 ## TUI
 
 - ratatui: https://ratatui.rs; https://crates.io/crates/ratatui
+- https://github.com/ratatui/ratatui/tree/main/ratatui-widgets/examples
 - ratatui-textarea
 - ratatui-image
 - ansi-to-tui
@@ -198,7 +202,7 @@ MCP Bundles (.mcpb) are zip archives containing a local MCP server and a manifes
 ## Strands Agent SOPs
 
 - https://github.com/strands-agents/agent-sop
-- 
+-
 
 ## Strands DevTools
 
@@ -207,6 +211,15 @@ MCP Bundles (.mcpb) are zip archives containing a local MCP server and a manifes
 ## rig
 
 - https://github.com/0xPlaygrounds/rig
+- https://github.com/0xPlaygrounds/rig/blob/HEAD/docs/agent.md#install-and-run
+- https://crates.io/crates/rig
+
+## Anthropic SDK (rust)
+
+https://github.com/anthropics/anthropic-sdk-rust
+https://crates.io/crates/anthropic
+https://docs.rs/anthropic/latest/anthropic/
+https://platform.claude.com/docs/en/api/overview
 
 ## Utils
 
