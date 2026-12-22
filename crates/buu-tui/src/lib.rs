@@ -166,7 +166,9 @@ pub struct App {
     /// Cursor as a char index into `input`.
     pub cursor: usize,
     history: Vec<String>,
-    hist_pos: Option<usize>,
+    /// While the user steps through the history: the entry shown, and the text that
+    /// was in the input box before the first step.
+    browsing: Option<(usize, String)>,
     /// Prompts sent and not yet finished (running plus queued).
     pub inflight: usize,
     /// Lines scrolled up from the bottom.
@@ -232,7 +234,7 @@ impl App {
             input: String::new(),
             cursor: 0,
             history: Vec::new(),
-            hist_pos: None,
+            browsing: None,
             inflight: 0,
             scroll: 0,
             model,
@@ -356,7 +358,7 @@ impl App {
         let at = self.byte_at(self.cursor);
         self.input.insert_str(at, &clean);
         self.cursor += clean.chars().count();
-        self.hist_pos = None;
+        self.browsing = None;
         self.refresh_completion();
     }
 
@@ -740,7 +742,7 @@ impl App {
                     return KeyOutcome::None;
                 }
                 self.history.push(text.clone());
-                self.hist_pos = None;
+                self.browsing = None;
                 self.set_input(String::new());
                 KeyOutcome::Submit(text)
             }
@@ -818,20 +820,21 @@ impl App {
         if self.history.is_empty() {
             return;
         }
-        let pos = match (self.hist_pos, older) {
-            (None, true) => self.history.len() - 1,
-            (Some(0), true) => 0,
-            (Some(p), true) => p - 1,
-            (Some(p), false) if p + 1 < self.history.len() => p + 1,
+        let last = self.history.len() - 1;
+        let (pos, draft) = match (self.browsing.take(), older) {
+            // The first step keeps what the user typed, for the way back.
+            (None, true) => (last, std::mem::take(&mut self.input)),
             (None, false) => return,
-            (Some(_), false) => {
-                self.hist_pos = None;
-                self.set_input(String::new());
+            (Some((pos, draft)), true) => (pos.saturating_sub(1), draft),
+            (Some((pos, draft)), false) if pos < last => (pos + 1, draft),
+            // A step past the newest entry: back to the text from before.
+            (Some((_, draft)), false) => {
+                self.set_input(draft);
                 return;
             }
         };
-        self.hist_pos = Some(pos);
         self.set_input(self.history[pos].clone());
+        self.browsing = Some((pos, draft));
     }
 
     /// Brings the cached rows up to date for `width` columns. Returns the row count.
@@ -2655,6 +2658,32 @@ mod tests {
             })
             .collect();
         assert_eq!(states, [(true, "cancelled")]);
+    }
+
+    #[test]
+    fn a_step_into_the_history_keeps_the_text_that_was_typed() {
+        let mut app = App::new("m".into(), "s".into());
+        for prompt in ["one", "two"] {
+            for c in prompt.chars() {
+                app.on_key(key(KeyCode::Char(c)));
+            }
+            app.on_key(key(KeyCode::Enter));
+        }
+        for c in "a draft".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.input, "two");
+        app.on_key(key(KeyCode::Up));
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.input, "one");
+        app.on_key(key(KeyCode::Down));
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.input, "a draft");
+        assert_eq!(app.cursor, 7);
+        // Down with no step before it changes nothing.
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.input, "a draft");
     }
 
     #[test]
