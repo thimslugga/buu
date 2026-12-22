@@ -29,6 +29,27 @@ pub fn default_dir() -> PathBuf {
     PathBuf::from(".agent").join("sessions")
 }
 
+/// The time of the newest entry in `dir`, at any depth, or of `dir` itself. The harness
+/// writes below a session directory, and a directory keeps its time when a file deeper
+/// in it changes. `None` when `dir` cannot be read.
+fn newest(dir: &Path) -> Option<SystemTime> {
+    let mut newest = std::fs::metadata(dir).ok()?.modified().ok()?;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            // The metadata of the entry itself: a link is not followed out of the session.
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            }
+            if let Ok(time) = meta.modified() {
+                newest = newest.max(time);
+            }
+        }
+    }
+    Some(newest)
+}
+
 /// Lists sessions, newest first. A missing directory gives an empty list.
 pub fn list(dir: &Path) -> Vec<SessionInfo> {
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -39,7 +60,7 @@ pub fn list(dir: &Path) -> Vec<SessionInfo> {
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|e| {
             let id = e.file_name().into_string().ok()?;
-            let modified = e.metadata().ok()?.modified().ok()?;
+            let modified = newest(&e.path())?;
             let parent = std::fs::read_to_string(e.path().join(PARENT_FILE))
                 .ok()
                 .map(|p| p.trim().to_owned())
@@ -94,6 +115,21 @@ mod tests {
         let ids: Vec<_> = list(d.path()).into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["bbbb0002", "aaaa0001"]);
         assert_eq!(latest(d.path()).unwrap().id, "bbbb0002");
+    }
+
+    #[test]
+    fn a_session_is_as_new_as_the_newest_file_in_it() {
+        let d = tempfile::tempdir().unwrap();
+        let pause = || std::thread::sleep(std::time::Duration::from_millis(20));
+        // The harness writes below the session directory, which keeps its own time.
+        std::fs::create_dir_all(d.path().join("aaaa0001/context/main")).unwrap();
+        pause();
+        std::fs::create_dir(d.path().join("bbbb0002")).unwrap();
+        pause();
+        std::fs::write(d.path().join("aaaa0001/context/main/7.json"), "{}").unwrap();
+        let ids: Vec<_> = list(d.path()).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["aaaa0001", "bbbb0002"]);
+        assert_eq!(latest(d.path()).unwrap().id, "aaaa0001");
     }
 
     #[test]
