@@ -319,21 +319,18 @@ fn call_rows(it: &Item, branch: &str, cont: &str, cx: &Ctx, out: &mut Vec<Line<'
     }
 }
 
-/// The rows of a run of tool calls. More than one call gets a summary header and a tree.
-fn tool_rows(items: &[Item], cx: &Ctx) -> Vec<Line<'static>> {
+/// The summary row of a run of tool calls. A run of one call has none.
+fn run_summary(items: &[Item], cx: &Ctx) -> Option<Line<'static>> {
     let t = cx.theme;
     let dim = Style::new().fg(t.dim);
     let bold = Style::new().fg(t.text).add_modifier(Modifier::BOLD);
-    let mut out = Vec::new();
-
     let states = || {
         items.iter().filter_map(|it| match it {
             Item::Tool { state, .. } => Some(state),
             _ => None,
         })
     };
-    let grouped = items.len() > 1;
-    if grouped {
+    (items.len() > 1).then(|| {
         let running = states().any(|s| *s == ToolState::Running);
         let failed = states().filter(|s| **s == ToolState::Failed).count();
         let (mark, color) = if running {
@@ -353,7 +350,7 @@ fn tool_rows(items: &[Item], cx: &Ctx) -> Vec<Line<'static>> {
         } else {
             " ctrl+o to expand"
         };
-        out.push(Line::from(clip_spans(
+        Line::from(clip_spans(
             vec![
                 Span::styled(format!("{mark} "), Style::new().fg(color)),
                 Span::styled(if running { "Running" } else { "Done" }, bold),
@@ -361,15 +358,28 @@ fn tool_rows(items: &[Item], cx: &Ctx) -> Vec<Line<'static>> {
                 Span::styled(hint, dim),
             ],
             cx.width,
-        )));
-    }
+        ))
+    })
+}
 
-    for (k, it) in items.iter().enumerate() {
-        let (branch, cont) = match (grouped, k + 1 == items.len()) {
-            (false, _) => ("", ""),
-            (true, false) => ("├─ ", "│  "),
-            (true, true) => ("└─ ", "   "),
-        };
+/// The rows above the calls of the run `items`: a blank row after `prev`, and the summary
+/// of a run of more than one call.
+pub fn run_head_rows(items: &[Item], prev: Option<&Item>, cx: &Ctx) -> Vec<Line<'static>> {
+    prev.map(|_| Line::default())
+        .into_iter()
+        .chain(run_summary(items, cx))
+        .collect()
+}
+
+/// The rows of call `k` of the run `items`. More than one call makes a tree.
+pub fn run_call_rows(items: &[Item], k: usize, cx: &Ctx) -> Vec<Line<'static>> {
+    let (branch, cont) = match (items.len() > 1, k + 1 == items.len()) {
+        (false, _) => ("", ""),
+        (true, false) => ("├─ ", "│  "),
+        (true, true) => ("└─ ", "   "),
+    };
+    let mut out = Vec::new();
+    if let Some(it) = items.get(k) {
         call_rows(it, branch, cont, cx, &mut out);
     }
     out
@@ -381,7 +391,8 @@ fn joins(prev: &Item, first: &Item) -> bool {
 }
 
 /// The rows of one block: a single message, or a run of tool calls. `prev` is the
-/// item before the block. A blank row separates the block from it.
+/// item before the block. A blank row separates the block from it. The conversation
+/// caches a run in parts, with [`run_head_rows`] and [`run_call_rows`].
 pub fn block_rows(items: &[Item], prev: Option<&Item>, cx: &Ctx) -> Vec<Line<'static>> {
     let t = cx.theme;
     let mut out = Vec::new();
@@ -424,7 +435,10 @@ pub fn block_rows(items: &[Item], prev: Option<&Item>, cx: &Ctx) -> Vec<Line<'st
         }
         Item::Banner(info) => out.extend(super::banner::lines(info, cx.form, cx.width, t)),
         Item::Assistant(text) => out.extend(markdown::render(text.trim_end(), cx.width, t)),
-        Item::Tool { .. } => out.extend(tool_rows(items, cx)),
+        Item::Tool { .. } => {
+            out.extend(run_summary(items, cx));
+            out.extend((0..items.len()).flat_map(|k| run_call_rows(items, k, cx)));
+        }
         Item::Notice(text) => {
             let style = Style::new().fg(t.dim).add_modifier(Modifier::ITALIC);
             out.extend(

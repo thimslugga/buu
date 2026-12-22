@@ -167,11 +167,22 @@ struct RowCache {
     blocks: Vec<CachedBlock>,
 }
 
-/// The rows of one block: a message, or a run of tool calls. It ends before `items[end]`.
+/// The rows of one block. It ends before `items[end]`.
 struct CachedBlock {
     end: usize,
-    tools: bool,
+    kind: BlockKind,
     rows: Vec<Line<'static>>,
+}
+
+/// A run of tool calls is cached in parts, so that a call that runs does not make the
+/// rows of the calls before it again on each tick.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BlockKind {
+    Message,
+    /// The rows above a run of tool calls. The block ends before the first call.
+    RunHead,
+    /// One call of a run.
+    Call,
 }
 
 pub struct App {
@@ -306,8 +317,11 @@ impl App {
     }
 
     fn push_item(&mut self, item: Item) {
+        let is_tool = |it: &Item| matches!(it, Item::Tool { .. });
+        // A call that joins a run changes the tree mark of the call before it.
+        let joins = is_tool(&item) && self.items.last().is_some_and(is_tool);
         self.items.push(item);
-        self.touch(self.items.len() - 1);
+        self.touch(self.items.len() - 1 - usize::from(joins));
     }
 
     /// The project is the working directory, and its git branch.
@@ -874,16 +888,13 @@ impl App {
             cache.blocks.clear();
         }
         let dirty = self.dirty_from.replace(usize::MAX);
-        while let Some(b) = cache.blocks.last() {
-            // A tool call added right after a run of calls joins that run.
-            let joins = b.end == dirty
-                && b.tools
-                && matches!(self.items.get(dirty), Some(Item::Tool { .. }));
-            if b.end > dirty || joins {
-                cache.blocks.pop();
-            } else {
-                break;
-            }
+        // The head of a run goes with its first call: the items may be new ones.
+        while cache
+            .blocks
+            .last()
+            .is_some_and(|b| b.end > dirty || (b.end == dirty && b.kind == BlockKind::RunHead))
+        {
+            cache.blocks.pop();
         }
         let cx = transcript::Ctx {
             width,
@@ -892,38 +903,65 @@ impl App {
             frame: self.frame,
             form,
         };
-        let is_tool = |it: &Item| matches!(it, Item::Tool { .. });
+        let items = &self.items;
+        let is_tool = |i: &usize| matches!(items.get(*i), Some(Item::Tool { .. }));
         let mut start = cache.blocks.last().map_or(0, |b| b.end);
-        while start < self.items.len() {
-            let tools = is_tool(&self.items[start]);
-            let end = if tools {
-                start
-                    + self.items[start..]
-                        .iter()
-                        .take_while(|it| is_tool(it))
-                        .count()
+        while start < items.len() {
+            if !is_tool(&start) {
+                let prev = start.checked_sub(1).map(|p| &items[p]);
+                cache.blocks.push(CachedBlock {
+                    end: start + 1,
+                    kind: BlockKind::Message,
+                    rows: transcript::block_rows(&items[start..=start], prev, &cx),
+                });
+                start += 1;
+                continue;
+            }
+            let first = (0..start).rev().find(|i| !is_tool(i)).map_or(0, |i| i + 1);
+            let end = (start..items.len())
+                .find(|i| !is_tool(i))
+                .unwrap_or(items.len());
+            let run = &items[first..end];
+            let prev = first.checked_sub(1).map(|p| &items[p]);
+            let head = transcript::run_head_rows(run, prev, &cx);
+            // The head counts the calls and their states, so it is made again with any
+            // call of its run. The calls before `start` stay.
+            let kept = cache
+                .blocks
+                .iter_mut()
+                .rev()
+                .take(start - first + 1)
+                .find(|b| b.kind == BlockKind::RunHead && b.end == first);
+            if let Some(block) = kept {
+                block.rows = head;
             } else {
-                start + 1
-            };
-            let block = &self.items[start..end];
-            let prev = start.checked_sub(1).map(|p| &self.items[p]);
-            // A running call shows its elapsed time: make its rows again next time.
-            if block.iter().any(|it| {
-                matches!(
-                    it,
+                while cache.blocks.last().is_some_and(|b| b.end > first) {
+                    cache.blocks.pop();
+                }
+                cache.blocks.push(CachedBlock {
+                    end: first,
+                    kind: BlockKind::RunHead,
+                    rows: head,
+                });
+                start = first;
+            }
+            for (k, call) in run.iter().enumerate().skip(start - first) {
+                // A running call shows its elapsed time: make its rows again next time.
+                if matches!(
+                    call,
                     Item::Tool {
                         state: ToolState::Running,
                         ..
                     }
-                )
-            }) {
-                self.touch(start);
+                ) {
+                    self.touch(first + k);
+                }
+                cache.blocks.push(CachedBlock {
+                    end: first + k + 1,
+                    kind: BlockKind::Call,
+                    rows: transcript::run_call_rows(run, k, &cx),
+                });
             }
-            cache.blocks.push(CachedBlock {
-                end,
-                tools,
-                rows: transcript::block_rows(block, prev, &cx),
-            });
             start = end;
         }
         cache.blocks.iter().map(|b| b.rows.len()).sum()
@@ -2600,6 +2638,54 @@ mod tests {
         app.on_key(ctrl('o'));
         let s = screen(&app, 70, 50);
         assert!(s.contains("  30 + new28"), "{s}");
+    }
+
+    /// The text of every row of the conversation, at 60 columns.
+    fn row_text(app: &App) -> Vec<String> {
+        let total = app.refresh_rows(60);
+        app.rows(0, total)
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_running_call_leaves_the_rows_of_the_calls_before_it() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("go".into());
+        for id in ["a", "b"] {
+            start(&mut app, id, "shell", "{}", None);
+            finish(&mut app, id, true, "out");
+        }
+        start(&mut app, "c", "shell", "{}", None);
+        row_text(&app);
+        assert_eq!(
+            app.dirty_from.get(),
+            3,
+            "the next draw makes only the rows of the running call"
+        );
+    }
+
+    #[test]
+    fn rows_made_step_by_step_are_the_rows_made_at_once() {
+        let mut app = App::new("m".into(), "s".into());
+        let steps: [fn(&mut App); 9] = [
+            |a| a.push_user("go".into()),
+            |a| start(a, "a", "shell", "{}", None),
+            |a| start(a, "b", "shell", "{}", None),
+            |a| finish(a, "a", true, "one"),
+            |a| start(a, "c", "shell", "{}", Some("b")),
+            |a| finish(a, "b", false, "boom"),
+            |a| start(a, "d", "shell", "{}", None),
+            |a| a.push_item(Item::Assistant("done".into())),
+            |a| start(a, "e", "shell", "{}", None),
+        ];
+        for (k, step) in steps.iter().enumerate() {
+            step(&mut app);
+            let stepped = row_text(&app);
+            app.cache.borrow_mut().key = None;
+            assert_eq!(stepped, row_text(&app), "after step {k}");
+        }
     }
 
     fn start(app: &mut App, id: &str, name: &str, input: &str, parent: Option<&str>) {
