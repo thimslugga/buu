@@ -153,12 +153,20 @@ impl Worker {
         self.show_ponytail();
         self.driver.refresh_aside();
         loop {
-            let cmd = match self.pending.pop_front() {
-                Some(c) => c,
-                None => match self.commands.recv().await {
-                    Some(c) => c,
-                    None => break,
-                },
+            let cmd = if let Some(c) = self.pending.pop_front() {
+                c
+            } else {
+                // Idle. A command goes first: a cancel that is here with a prompt is for
+                // that prompt. A cancel alone has nothing to stop, and it must not stay
+                // for a prompt that comes later.
+                tokio::select! {
+                    biased;
+                    cmd = self.commands.recv() => {
+                        let Some(c) = cmd else { break };
+                        c
+                    }
+                    () = self.cancel.notified() => continue,
+                }
             };
             if cmd == Command::Shutdown {
                 break;
@@ -280,7 +288,8 @@ impl Worker {
     }
 
     /// Runs one prompt and forwards its events. A cancel drops the queued prompts, as
-    /// in pi, and other commands stay.
+    /// in pi, and other commands stay. A cancel that came while the prompt waited in the
+    /// queue, behind another command, cancels it at once.
     async fn run_prompt(&mut self, prompt: &str) -> RunEnd {
         let (inner_tx, mut inner_rx) = mpsc::unbounded_channel();
         let forward = {
@@ -298,7 +307,7 @@ impl Worker {
                 end
             })
         };
-        self.driver.run(prompt, &inner_tx).await;
+        self.driver.run_queued(prompt, &inner_tx).await;
         drop(inner_tx);
         let end = forward.await.unwrap_or(RunEnd::Error);
         if end == RunEnd::Cancelled {
@@ -409,8 +418,6 @@ impl Worker {
     /// The verdict on the goal. `None` after a notice when the check cannot go on.
     async fn judge(&mut self) -> Option<crate::driver::Verdict> {
         let condition = self.goal.as_ref()?.condition.clone();
-        // A cancel that came while the agent was idle must not stop this check.
-        let _ = futures::FutureExt::now_or_never(self.cancel.notified());
         let answer = tokio::select! {
             () = self.cancel.notified() => {
                 self.notice("goal check cancelled".to_owned());

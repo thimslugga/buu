@@ -1211,8 +1211,17 @@ impl AgentDriver {
     }
 
     /// Runs one prompt, sending events to `tx`. Always ends with one terminal
-    /// event (`Done`, `Cancelled` or `Error`).
+    /// event (`Done`, `Cancelled` or `Error`). A cancel from before the call is dropped:
+    /// the caller starts this run now, so that cancel was for nothing that still runs.
     pub async fn run(&mut self, prompt: &str, tx: &mpsc::UnboundedSender<UiEvent>) {
+        let _ = futures::FutureExt::now_or_never(self.cancel.notified());
+        self.run_queued(prompt, tx).await;
+    }
+
+    /// As [`AgentDriver::run`], but a cancel from before the call cancels this run. The
+    /// service calls it: there a prompt waits in a queue, and a cancel that comes in that
+    /// time is for it.
+    pub(crate) async fn run_queued(&mut self, prompt: &str, tx: &mpsc::UnboundedSender<UiEvent>) {
         if let Err(e) = self.apply_ponytail() {
             let _ = tx.send(UiEvent::Error {
                 message: format!("ponytail: {e}"),
@@ -1220,9 +1229,6 @@ impl AgentDriver {
             return;
         }
         let cancel = self.cancel.clone();
-        // A cancel sent while idle leaves a stored permit; drop it so it
-        // cannot cancel this run.
-        let _ = futures::FutureExt::now_or_never(cancel.notified());
         let (hook_tx, mut hook_rx) = mpsc::unbounded_channel();
         self.activity.begin(hook_tx);
         let context_window = self.agent.model().model_info().limits.context_window;

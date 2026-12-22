@@ -483,6 +483,58 @@ async fn cancel_stops_the_run_and_drops_queued_prompts() {
 }
 
 #[tokio::test]
+async fn a_cancel_that_comes_before_a_queued_prompt_starts_cancels_it() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("never"),
+        MockTurn::text("never"),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    // The task of the service has not run yet: the prompts wait, and then the cancel comes.
+    svc.commands.send(Command::Prompt("a".into())).unwrap();
+    svc.commands.send(Command::Prompt("b".into())).unwrap();
+    svc.cancel.notify_one();
+    svc.commands.send(Command::Shutdown).unwrap();
+
+    let mut events = Vec::new();
+    while let Some(e) = svc.events.recv().await {
+        events.push(e);
+    }
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, UiEvent::Cancelled))
+            .count(),
+        1,
+        "{events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, UiEvent::Text { .. })),
+        "a cancelled prompt ran: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_while_the_service_is_idle_does_not_cancel_a_later_prompt() {
+    let model = Arc::new(MockModel::from_turns([MockTurn::text("fine")]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    svc.cancel.notify_one();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    svc.commands.send(Command::Prompt("go".into())).unwrap();
+    svc.commands.send(Command::Shutdown).unwrap();
+
+    let mut events = Vec::new();
+    while let Some(e) = svc.events.recv().await {
+        events.push(e);
+    }
+    assert!(
+        events.iter().any(|e| matches!(e, UiEvent::Done { .. })),
+        "{events:?}"
+    );
+    assert!(!events.contains(&UiEvent::Cancelled), "{events:?}");
+}
+
+#[tokio::test]
 async fn stale_cancel_does_not_poison_the_next_run() {
     let model = Arc::new(MockModel::from_turns([MockTurn::text("fine")]));
     let mut driver = AgentDriver::new(opts(&model)).await.unwrap();

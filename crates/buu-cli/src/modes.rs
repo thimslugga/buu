@@ -161,8 +161,10 @@ where
             }
         }
     }
-    // Pending approvals are denied by dropping their senders.
+    // Pending approvals are denied by dropping their senders. With the receiver gone, an
+    // approval that comes later is denied too, so the agent task cannot wait on one.
     drop(waiting);
+    drop(approvals);
     svc.cancel.notify_one();
     let _ = svc.commands.send(Command::Shutdown);
     let _ = svc.task.await;
