@@ -98,7 +98,7 @@ const KEYS: &[Key] = &[
         "builtin_tools",
         "view only",
         None,
-        "read, write, edit, shell",
+        "read, write, edit, shell, web_fetch, web_search",
     ),
     key("sandbox", "view only", None, "false"),
     key("sandbox_offline", "view only", None, "false"),
