@@ -325,18 +325,25 @@ impl Worker {
     }
 
     fn send_goal(&self) {
+        self.send_goal_state(false);
+    }
+
+    /// `checking` tells the front end that the check runs, so that it offers a cancel.
+    fn send_goal_state(&self, checking: bool) {
         self.send(match &self.goal {
             Some(g) => UiEvent::Goal {
                 condition: Some(g.condition.clone()),
                 turns: g.turns,
                 limit: GOAL_MAX_TURNS,
                 reason: g.reason.clone(),
+                checking,
             },
             None => UiEvent::Goal {
                 condition: None,
                 turns: 0,
                 limit: GOAL_MAX_TURNS,
                 reason: None,
+                checking: false,
             },
         });
     }
@@ -418,17 +425,17 @@ impl Worker {
     /// The verdict on the goal. `None` after a notice when the check cannot go on.
     async fn judge(&mut self) -> Option<crate::driver::Verdict> {
         let condition = self.goal.as_ref()?.condition.clone();
+        self.send_goal_state(true);
         let answer = tokio::select! {
-            () = self.cancel.notified() => {
-                self.notice("goal check cancelled".to_owned());
-                return None;
-            }
-            answer = self.driver.judge(&condition) => answer,
+            () = self.cancel.notified() => Err("cancelled".to_owned()),
+            answer = self.driver.judge(&condition) => answer.map_err(|e| format!("failed: {e}")),
         };
         match answer {
+            // The caller sends the goal with the verdict in it.
             Ok(verdict) => Some(verdict),
-            Err(e) => {
-                self.notice(format!("goal check failed: {e}"));
+            Err(end) => {
+                self.send_goal();
+                self.notice(format!("goal check {end}"));
                 None
             }
         }

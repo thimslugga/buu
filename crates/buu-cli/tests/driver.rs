@@ -1415,7 +1415,11 @@ fn goal_events(events: &[UiEvent]) -> Vec<Option<String>> {
     events
         .iter()
         .filter_map(|e| match e {
-            UiEvent::Goal { condition, .. } => Some(condition.clone()),
+            UiEvent::Goal {
+                condition,
+                checking: false,
+                ..
+            } => Some(condition.clone()),
             _ => None,
         })
         .collect()
@@ -1530,6 +1534,35 @@ async fn a_cancel_stops_the_loop_before_the_check_and_the_goal_stays() {
     assert!(events.iter().any(|e| matches!(e, UiEvent::Cancelled)));
     assert_eq!(model.requests().len(), 1, "the check did not run");
     assert_eq!(goal_events(&events).last(), Some(&Some("done".to_owned())));
+}
+
+#[tokio::test]
+async fn a_goal_check_is_announced_and_a_cancel_ends_it() {
+    let model = Arc::new(MockModel::from_turns([
+        MockTurn::text("worked"),
+        verdict(true, "never read").with_delay(std::time::Duration::from_secs(30)),
+    ]));
+    let mut svc = service::spawn(AgentDriver::new(opts(&model)).await.unwrap());
+    svc.commands.send(goal("done")).unwrap();
+    let mut events = Vec::new();
+    loop {
+        let wait = tokio::time::timeout(std::time::Duration::from_secs(10), svc.events.recv());
+        let event = wait.await.unwrap().unwrap();
+        let checking = matches!(event, UiEvent::Goal { checking: true, .. });
+        events.push(event);
+        if checking {
+            break;
+        }
+    }
+    svc.cancel.notify_one();
+    svc.commands.send(Command::Shutdown).unwrap();
+    events.extend(drain(&mut svc).await);
+    assert!(has_notice(&events, "goal check cancelled"), "{events:?}");
+    let last = events.iter().rfind(|e| matches!(e, UiEvent::Goal { .. }));
+    assert!(
+        matches!(last, Some(UiEvent::Goal { condition: Some(c), checking: false, .. }) if c == "done"),
+        "the goal stays and the check is over: {last:?}"
+    );
 }
 
 #[tokio::test]

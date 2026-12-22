@@ -121,6 +121,8 @@ pub struct GoalView {
     pub limit: usize,
     /// The reason of the last check.
     pub reason: Option<String>,
+    /// The check runs now.
+    pub checking: bool,
 }
 
 /// Token counts of the session, for the sidebar.
@@ -143,6 +145,18 @@ pub struct Stats {
 
 /// Model calls whose speed the sidebar keeps.
 const SPEED_HISTORY: usize = 64;
+
+impl Stats {
+    /// Records the speed of a model call, in tokens per second.
+    fn push_speed(&mut self, output: u64, ms: u64) {
+        if ms > 0 && output > 0 {
+            self.speeds.push(num::ratio(output, ms) * 1000.0);
+            if self.speeds.len() > SPEED_HISTORY {
+                self.speeds.remove(0);
+            }
+        }
+    }
+}
 
 /// Rendered rows of the conversation. Rendering highlights code, so the rows of a
 /// block are kept until one of its items changes.
@@ -279,6 +293,11 @@ impl App {
 
     pub fn running(&self) -> bool {
         self.inflight > 0
+    }
+
+    /// The agent checks the goal between two runs. A cancel key stops the check.
+    fn checking_goal(&self) -> bool {
+        self.goal.as_ref().is_some_and(|g| g.checking)
     }
 
     /// Marks `items[idx]` as changed, so that its rows are made again.
@@ -537,12 +556,7 @@ impl App {
                 s.output += output;
                 s.cache_read += cache_read;
                 s.cache_write += cache_write;
-                if ms > 0 && output > 0 {
-                    s.speeds.push(num::ratio(output, ms) * 1000.0);
-                    if s.speeds.len() > SPEED_HISTORY {
-                        s.speeds.remove(0);
-                    }
-                }
+                s.push_speed(output, ms);
             }
             UiEvent::Done { .. } => {
                 self.stats.turns += 1;
@@ -568,12 +582,14 @@ impl App {
                 turns,
                 limit,
                 reason,
+                checking,
             } => {
                 self.goal = condition.map(|condition| GoalView {
                     condition,
                     turns,
                     limit,
                     reason,
+                    checking,
                 });
             }
             UiEvent::Aside { question, text } => self.finish_aside(&question, Ok(text)),
@@ -723,7 +739,7 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('c') if ctrl => {
-                if self.running() {
+                if self.running() || self.checking_goal() {
                     KeyOutcome::Cancel
                 } else if self.input.is_empty() {
                     KeyOutcome::Quit
@@ -733,7 +749,7 @@ impl App {
                 }
             }
             KeyCode::Char('d') if ctrl && self.input.is_empty() => KeyOutcome::Quit,
-            KeyCode::Esc if self.running() => KeyOutcome::Cancel,
+            KeyCode::Esc if self.running() || self.checking_goal() => KeyOutcome::Cancel,
             KeyCode::Char('j') if ctrl => {
                 self.insert('\n');
                 KeyOutcome::None
@@ -1264,6 +1280,8 @@ fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
             Span::styled(format!(" {spin}"), Style::new().fg(t.accent)),
             Span::styled(label, dim),
         ]));
+    } else if app.checking_goal() {
+        block = block.title_top(Line::styled(" checking the goal · esc to cancel ", dim));
     }
 
     let mut left = vec![Span::styled(
@@ -1711,6 +1729,29 @@ async fn event_loop(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_cancel_key_stops_a_goal_check_and_does_not_quit() {
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        let goal = |checking| UiEvent::Goal {
+            condition: Some("all tests pass".into()),
+            turns: 1,
+            limit: 10,
+            reason: None,
+            checking,
+        };
+        let mut app = App::new("m".into(), "s".into());
+        app.apply_event(goal(true));
+        assert!(!app.running());
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::Cancel);
+        assert_eq!(app.on_key(ctrl_c), KeyOutcome::Cancel);
+        let s = screen(&app, 60, 10);
+        assert!(s.contains("checking the goal · esc to cancel"), "{s}");
+
+        app.apply_event(goal(false));
+        assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::None);
+        assert_eq!(app.on_key(ctrl_c), KeyOutcome::Quit);
+    }
+
     #[tokio::test]
     async fn a_quit_does_not_wait_for_a_task_that_never_ends() {
         let task = tokio::spawn(std::future::pending::<()>());
@@ -1962,6 +2003,7 @@ mod tests {
             turns: 3,
             limit: 10,
             reason: Some("2 tests fail".into()),
+            checking: false,
         });
         app.apply_event(UiEvent::AutoPrompt {
             label: "goal".into(),
@@ -1988,6 +2030,7 @@ mod tests {
             turns: 0,
             limit: 10,
             reason: None,
+            checking: false,
         });
         assert_eq!(app.goal, None);
         app.show_goal();

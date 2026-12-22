@@ -322,6 +322,8 @@ pub enum UiEvent {
         turns: usize,
         limit: usize,
         reason: Option<String>,
+        /// The check of the goal runs now. A cancel stops it.
+        checking: bool,
     },
     /// A prompt that buu sent, not the user: for the goal.
     /// `label` says why. Not terminal.

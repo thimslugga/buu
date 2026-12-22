@@ -226,7 +226,7 @@ events. Each object has a `type` field.
 | `tool_end`       | `id`, `name`, `ok`, `output`, `diff` for a `write` or `edit` that worked, and `parent` for a nested call   | No         |
 | `usage`          | `input`, `output`, `cache_read`, `cache_write`, `total`, `context_window`, `ms`                            | No         |
 | `todos`          | `items`: a list of `content`, `active_form` and `status`                                                   | No         |
-| `goal`           | `condition` (`null` for no goal), `turns`, `limit`, `reason`                                               | No         |
+| `goal`           | `condition` (`null` for no goal), `turns`, `limit`, `reason`, `checking` (the check runs now)              | No         |
 | `auto_prompt`    | `label` (`goal`), `text`: a prompt that buu sent, not the user                                             | No         |
 | `aside`          | `question`, `text`: the answer to a side question of `/btw`                                                | No         |
 | `aside_failed`   | `question`, `error`: a side question failed                                                                | No         |
