@@ -442,14 +442,16 @@ impl App {
             }
             any
         }
-        // The calls of a run come after its prompt, so the tail is enough.
-        let from = self
+        // Every item: a prompt that waits in the queue is already below the calls of the
+        // run that ended, so the last prompt does not mark where that run starts.
+        let first = self
             .items
-            .iter()
-            .rposition(|it| matches!(it, Item::User(_) | Item::Auto { .. }))
-            .unwrap_or(0);
-        if stop(&mut self.items[from..], why) {
-            self.touch(from);
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(i, it)| stop(std::slice::from_mut(it), why).then_some(i))
+            .min();
+        if let Some(first) = first {
+            self.touch(first);
         }
     }
 
@@ -2614,6 +2616,32 @@ mod tests {
             s.contains("└ cancelled · ") && !s.contains("running"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn a_cancel_stops_a_call_that_runs_above_a_queued_prompt() {
+        let mut app = App::new("m".into(), "s".into());
+        app.push_user("first".into());
+        app.apply_event(UiEvent::ToolStart {
+            id: "t1".into(),
+            name: "shell".into(),
+            input: r#"{"command":"sleep 99"}"#.into(),
+            parent: None,
+        });
+        // The prompt that waits is below the call of the run that is cancelled.
+        app.push_user("second".into());
+        app.apply_event(UiEvent::Cancelled);
+        let states: Vec<_> = app
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Item::Tool { state, output, .. } => {
+                    Some((*state == ToolState::Failed, output.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(states, [(true, "cancelled")]);
     }
 
     #[test]
