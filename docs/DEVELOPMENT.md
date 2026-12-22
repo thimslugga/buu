@@ -398,6 +398,10 @@ The other workflows:
 - `audit.yml` checks the advisory database every Monday.
 - `release.yml` runs when a `v*` tag is pushed.
 
+Each job has the condition `github.repository == 'thimslugga/buu'`. A fork skips every
+job, and a pull request from a fork still runs them in this repository. Add the same
+condition to a new job.
+
 The workflows pin each action by commit, and Dependabot updates the pins. The `lint`
 job installs its tools with mise, at the versions in `mise.toml`. `mise.lock` records a
 download URL and a checksum for each tool, and CI refuses a download that differs.

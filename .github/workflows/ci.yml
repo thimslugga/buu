@@ -27,6 +27,8 @@ jobs:
   # Formatting and every linter that needs no compile: Markdown, YAML, shell, Python,
   # JSON, file names, the Containerfile, spelling, prose and the ast-grep rules.
   lint:
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -55,6 +57,8 @@ jobs:
 
   # Clippy and the tests. The tests use a scripted model: no credentials needed.
   test:
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -84,6 +88,8 @@ jobs:
   # The crate must compile on the `rust-version` in Cargo.toml. RUSTUP_TOOLCHAIN
   # overrides rust-toolchain.toml, which asks for stable.
   msrv:
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -103,6 +109,8 @@ jobs:
 
   # Advisories, licenses, bans and sources. audit.yml repeats the advisory check weekly.
   deny:
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

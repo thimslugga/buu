@@ -43,6 +43,8 @@ jobs:
   # Fail early, before any release build: the tag must match Cargo.toml and the tests
   # must pass on the tagged commit.
   check:
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -75,6 +77,8 @@ jobs:
   build:
     name: build ${{ matrix.asset }}
     needs: check
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     # The `check` job fails unless this image has a digest (see .github/zizmor.yml).
@@ -149,6 +153,8 @@ jobs:
 
   release:
     needs: build
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

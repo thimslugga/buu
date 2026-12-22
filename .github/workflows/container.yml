@@ -26,6 +26,8 @@ concurrency:
 
 jobs:
   build:
+    # A fork does not run this job.
+    if: github.repository == 'thimslugga/buu'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
