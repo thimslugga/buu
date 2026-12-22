@@ -88,6 +88,9 @@ docs/research/
 .worktrees/
 worktrees/
 
+# Local agent artifacts, such as generated PR walkthroughs
+.buu/
+
 # Codex and other agents
 .codex/*
 .agents/*
