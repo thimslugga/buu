@@ -93,6 +93,8 @@ so it works with no `curl` on the machine.
   the approved hosts.
 - buu denies cloud metadata addresses, such as `169.254.169.254`, in every mode. The
   private ranges and `localhost` are allowed after you approve the host.
+- buu denies a URL that is not `http` or `https`, such as `file:///etc/passwd`, in every
+  mode.
 - With `--yolo`, the Cedar policy alone decides. In print and JSON mode a fetch is
   denied unless a policy permits it.
 - `sandbox_offline = true` removes the tool.

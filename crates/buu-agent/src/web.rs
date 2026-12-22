@@ -112,7 +112,10 @@ impl WebFetchGuard {
         if is_metadata_host(&url) {
             return Some("web_fetch does not fetch a cloud metadata address.".to_owned());
         }
-        let key = host_key(raw)?;
+        // Without a key there is no host to ask about, and no approval to look up.
+        let Some(key) = host_key(raw) else {
+            return Some("web_fetch fetches only http and https URLs.".to_owned());
+        };
         if matches!(self.approval, Approval::Off) || self.approved.contains(&key) {
             return None;
         }
@@ -241,6 +244,25 @@ mod tests {
         assert_eq!(verdict(&guard, "https://docs.rs/").await, None);
         assert!(verdict(&guard, "http://169.254.169.254/").await.is_some());
         assert!(verdict(&guard, "nope").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_url_that_is_not_http_is_denied_in_each_mode() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        for approval in [Approval::Off, Approval::Deny, Approval::Ask(tx)] {
+            let guard = WebFetchGuard::new(approval, true, ApprovedHosts::default());
+            for url in [
+                "file:///etc/passwd",
+                "ftp://example.com/a",
+                "data:text/plain,hi",
+            ] {
+                let reason = verdict(&guard, url).await;
+                assert!(
+                    reason.as_deref().is_some_and(|r| r.contains("http")),
+                    "{url}: {reason:?}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
