@@ -646,7 +646,11 @@ impl App {
         }
         if let Some(asked) = &self.approval {
             return match key.code {
-                KeyCode::Char('y' | 'Y') | KeyCode::Enter => KeyOutcome::Approve(true),
+                // Only `y` approves, and only after a moment: Enter and a `y` can be the
+                // end of what the user typed as the prompt appeared. A refusal is safe.
+                KeyCode::Char('y' | 'Y') if asked.shown.elapsed() >= APPROVAL_GRACE => {
+                    KeyOutcome::Approve(true)
+                }
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => KeyOutcome::Approve(false),
                 KeyCode::Down => asked.scroll_by(1, true),
                 KeyCode::Up => asked.scroll_by(1, false),
@@ -1147,6 +1151,10 @@ fn draw_conversation(f: &mut Frame, conv: Rect, app: &App) {
 
 /// The border of the composer. The top edge shows what is going on. The bottom
 /// edge names the project and branch on the left, and the model on the right.
+/// How long an approval ignores a "yes" after it appears. The user can be in the middle of
+/// a word, and a `y` typed for the input box must not approve a call that nobody read.
+const APPROVAL_GRACE: Duration = Duration::from_millis(600);
+
 /// Rows that `PageUp` and `PageDown` move a long approval prompt.
 const APPROVAL_PAGE: usize = 5;
 
@@ -1157,6 +1165,8 @@ pub struct Asked {
     pub prompt: String,
     /// The first row shown, for a prompt longer than its box. The draw keeps it in range.
     scroll: Cell<usize>,
+    /// When the prompt appeared. A "yes" counts only after `APPROVAL_GRACE`.
+    shown: Instant,
 }
 
 impl<T: Into<String>> From<T> for Asked {
@@ -1164,11 +1174,19 @@ impl<T: Into<String>> From<T> for Asked {
         Self {
             prompt: prompt.into(),
             scroll: Cell::new(0),
+            shown: Instant::now(),
         }
     }
 }
 
 impl Asked {
+    /// The same approval, as if it appeared long enough ago for a "yes" to count.
+    #[cfg(test)]
+    fn settled(mut self) -> Self {
+        self.shown = self.shown.checked_sub(APPROVAL_GRACE).unwrap_or(self.shown);
+        self
+    }
+
     fn scroll_by(&self, rows: usize, down: bool) -> KeyOutcome {
         let at = self.scroll.get();
         self.scroll.set(if down {
@@ -1774,7 +1792,7 @@ mod tests {
     fn an_approval_takes_the_keys_before_the_picker() {
         let mut app = app_with_models("m", &["ANTHROPIC_API_KEY"]);
         app.open_picker();
-        app.approval = Some("run `ls`?".into());
+        app.approval = Some(Asked::from("run `ls`?").settled());
         assert_eq!(
             app.on_key(key(KeyCode::Char('y'))),
             KeyOutcome::Approve(true)
@@ -2601,13 +2619,28 @@ mod tests {
     #[test]
     fn approval_keys() {
         let mut app = App::new("m".into(), "s".into());
-        app.approval = Some("run ls?".into());
+        app.approval = Some(Asked::from("run ls?").settled());
         assert_eq!(app.on_key(key(KeyCode::Char('x'))), KeyOutcome::None);
+        // Enter ends a prompt that the user types, so it is no answer.
+        assert_eq!(app.on_key(key(KeyCode::Enter)), KeyOutcome::None);
         assert_eq!(
             app.on_key(key(KeyCode::Char('y'))),
             KeyOutcome::Approve(true)
         );
         assert_eq!(app.on_key(key(KeyCode::Esc)), KeyOutcome::Approve(false));
+    }
+
+    #[test]
+    fn a_key_typed_as_the_approval_appears_does_not_approve_it() {
+        let mut app = App::new("m".into(), "s".into());
+        app.approval = Some("run ls?".into());
+        assert_eq!(app.on_key(key(KeyCode::Char('y'))), KeyOutcome::None);
+        assert!(app.approval.is_some());
+        // A refusal is safe at once.
+        assert_eq!(
+            app.on_key(key(KeyCode::Char('n'))),
+            KeyOutcome::Approve(false)
+        );
     }
 
     #[test]
