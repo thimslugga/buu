@@ -332,11 +332,32 @@ impl App {
         }
     }
 
-    /// Pasted text goes to the shell while the panel is open. Otherwise it is dropped.
+    /// Pasted text goes to the shell while the panel is open, and to the input box
+    /// otherwise, at the cursor. It is text and never a key: a line break in it does not
+    /// send the prompt, and it answers no approval. An overlay drops it.
     pub fn paste(&mut self, text: &str) {
+        if self.approval.is_some() {
+            return;
+        }
         if self.shell.is_open() {
             self.shell.paste(text);
+            return;
         }
+        if self.picker.is_some() || self.config.overlay.is_some() || self.config.agents.is_some() {
+            return;
+        }
+        let clean: String = text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\t', "    ")
+            .chars()
+            .filter(|c| *c == '\n' || !c.is_control())
+            .collect();
+        let at = self.byte_at(self.cursor);
+        self.input.insert_str(at, &clean);
+        self.cursor += clean.chars().count();
+        self.hist_pos = None;
+        self.refresh_completion();
     }
 
     /// Opens the panel of a side question, in place of the one that is open.
@@ -1245,7 +1266,13 @@ struct TerminalGuard;
 impl TerminalGuard {
     fn enter() -> std::io::Result<Self> {
         crossterm::terminal::enable_raw_mode()?;
-        crossterm::execute!(std::io::stdout(), crossterm::terminal::EnterAlternateScreen)?;
+        // Bracketed paste for the whole session: without it a pasted line break is the
+        // Enter key, and each pasted line is sent as a prompt.
+        crossterm::execute!(
+            std::io::stdout(),
+            crossterm::terminal::EnterAlternateScreen,
+            crossterm::event::EnableBracketedPaste
+        )?;
         Ok(Self)
     }
 }
@@ -1492,19 +1519,6 @@ fn on_outcome(
     }
 }
 
-/// Turns bracketed paste on or off when the wish differs from `current`.
-fn set_paste_mode(current: &mut bool, want: bool) -> std::io::Result<()> {
-    if *current != want {
-        *current = want;
-        if want {
-            crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste)?;
-        } else {
-            crossterm::execute!(std::io::stdout(), crossterm::event::DisableBracketedPaste)?;
-        }
-    }
-    Ok(())
-}
-
 /// Runs the interactive UI until the user quits.
 ///
 /// # Errors
@@ -1542,7 +1556,6 @@ pub async fn run(
     let cwd = std::env::current_dir().unwrap_or_default();
     let (mut app, initial_prompt, session_root, protect) = new_app(opts, binding, &cwd);
     let wake = app.shell.wake.clone();
-    let mut paste_mode = false;
     let (lookup_tx, mut lookup_rx) = mpsc::unbounded_channel();
     let (index_tx, mut index_rx) = mpsc::unbounded_channel();
     let mut keys = EventStream::new();
@@ -1565,8 +1578,6 @@ pub async fn run(
         }
         terminal.draw(|f| draw(f, &app))?;
         app.sync_terminal();
-        // Bracketed paste is on only while the panel is open: the shell asks for it.
-        set_paste_mode(&mut paste_mode, app.shell.is_open())?;
         tokio::select! {
             Some(Ok(ev)) = keys.next() => {
                 if let Event::Paste(text) = &ev {
@@ -2009,6 +2020,29 @@ mod tests {
         let conv = ratatui::layout::Rect::new(0, 0, 80, 18);
         let (top, panel) = shell::split(conv, 23);
         assert_eq!((top.height, panel.height), (0, 18));
+    }
+
+    #[test]
+    fn a_paste_is_text_in_the_input_box_and_never_a_key() {
+        let mut app = App::new("m".into(), "s".into());
+        for c in "ab".chars() {
+            app.on_key(key(KeyCode::Char(c)));
+        }
+        app.on_key(key(KeyCode::Left));
+        app.paste("one\r\ntwo\rthree\n/quit\x1b[31m\tx");
+        assert_eq!(app.input, "aone\ntwo\nthree\n/quit[31m    xb");
+        assert_eq!(app.cursor, app.input.chars().count() - 1);
+        assert!(app.items.is_empty(), "a pasted line was sent");
+
+        // A paste does not answer an approval, and an overlay drops it.
+        let mut app = App::new("m".into(), "s".into());
+        app.approval = Some("run ls?".into());
+        app.paste("y\n");
+        assert!(app.approval.is_some() && app.input.is_empty());
+        let mut app = app_with_models("m", &["ANTHROPIC_API_KEY"]);
+        app.open_picker();
+        app.paste("text");
+        assert_eq!(app.input, "");
     }
 
     #[test]
