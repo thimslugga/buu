@@ -173,8 +173,8 @@ pub struct App {
     pub scroll: usize,
     pub model: String,
     pub session: String,
-    /// Prompt of the approval being asked, if any.
-    pub approval: Option<String>,
+    /// The approval being asked, if any.
+    pub approval: Option<Asked>,
     pub quit: bool,
     pub theme: Theme,
     pub show_sidebar: bool,
@@ -623,10 +623,14 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return KeyOutcome::None;
         }
-        if self.approval.is_some() {
+        if let Some(asked) = &self.approval {
             return match key.code {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => KeyOutcome::Approve(true),
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => KeyOutcome::Approve(false),
+                KeyCode::Down => asked.scroll_by(1, true),
+                KeyCode::Up => asked.scroll_by(1, false),
+                KeyCode::PageDown => asked.scroll_by(APPROVAL_PAGE, true),
+                KeyCode::PageUp => asked.scroll_by(APPROVAL_PAGE, false),
                 _ => KeyOutcome::None,
             };
         }
@@ -989,11 +993,18 @@ pub fn draw(f: &mut Frame, app: &App) {
     let inner_w = usize::from(main.width.saturating_sub(2)).max(1);
     let text_w = inner_w.saturating_sub(usize::from(PROMPT_W)).max(1);
     let (input_rows, cur) = input_layout(&app.input, app.cursor, text_w);
-    // The approval box is sized to its prompt (up to 10 rows) so the user can
-    // see which tool and input they are approving; the input box caps at 6.
-    let approval_rows = app.approval.as_ref().map(|p| wrap(p, inner_w));
+    // The approval box is sized to its prompt, up to the height of the screen, so the
+    // user can see which tool and input they are approving; the input box caps at 6.
+    // A longer prompt scrolls, and its last row says that rows are left out.
+    let approval_cap = usize::from(main.height).saturating_sub(3).max(1);
+    let approval_rows = app.approval.as_ref().map(|asked| {
+        let rows = wrap(&asked.prompt, inner_w);
+        let (rows, scroll) = approval_window(&rows, approval_cap, asked.scroll.get());
+        asked.scroll.set(scroll);
+        rows
+    });
     let box_rows = match &approval_rows {
-        Some(r) => r.len().min(10),
+        Some(r) => r.len(),
         None => input_rows.len().min(6),
     };
     let [conv, input] = Layout::vertical([
@@ -1115,6 +1126,58 @@ fn draw_conversation(f: &mut Frame, conv: Rect, app: &App) {
 
 /// The border of the composer. The top edge shows what is going on. The bottom
 /// edge names the project and branch on the left, and the model on the right.
+/// Rows that `PageUp` and `PageDown` move a long approval prompt.
+const APPROVAL_PAGE: usize = 5;
+
+/// A tool call that waits for the answer of the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// What the call is: the tool and its input.
+    pub prompt: String,
+    /// The first row shown, for a prompt longer than its box. The draw keeps it in range.
+    scroll: Cell<usize>,
+}
+
+impl<T: Into<String>> From<T> for Asked {
+    fn from(prompt: T) -> Self {
+        Self {
+            prompt: prompt.into(),
+            scroll: Cell::new(0),
+        }
+    }
+}
+
+impl Asked {
+    fn scroll_by(&self, rows: usize, down: bool) -> KeyOutcome {
+        let at = self.scroll.get();
+        self.scroll.set(if down {
+            at.saturating_add(rows)
+        } else {
+            at.saturating_sub(rows)
+        });
+        KeyOutcome::None
+    }
+}
+
+/// The rows of an approval prompt that fit in `visible` rows, from the row `scroll`, and
+/// the scroll in range. A prompt that does not fit ends with a row that says so, so that a
+/// call is never approved with a part of it out of view and unmarked.
+fn approval_window(rows: &[String], visible: usize, scroll: usize) -> (Vec<String>, usize) {
+    if rows.len() <= visible {
+        return (rows.to_vec(), 0);
+    }
+    let body = visible.saturating_sub(1);
+    let scroll = scroll.min(rows.len() - body);
+    let below = rows.len() - scroll - body;
+    let mut shown = rows[scroll..scroll + body].to_vec();
+    shown.push(if below > 0 {
+        format!("… {below} more rows: Down or PageDown")
+    } else {
+        "… end of the prompt: Up or PageUp".to_owned()
+    });
+    (shown, scroll)
+}
+
 fn composer_frame(app: &App, width: u16, sidebar: bool) -> UiBlock<'static> {
     let t = &app.theme;
     let dim = Style::new().fg(t.dim);
@@ -1525,7 +1588,7 @@ pub async fn run(
             Some(files) = index_rx.recv() => app.set_index(files),
             Some(req) = approvals.recv(), if app.approval.is_none() => {
                 pending_reply = Some(req.reply);
-                app.approval = Some(req.prompt);
+                app.approval = Some(req.prompt.into());
             }
             () = wake.notified() => {}
             _ = tick.tick(), if app.running() => app.frame = app.frame.wrapping_add(1),
@@ -2558,6 +2621,38 @@ mod tests {
             s.contains("Approve \"edit\"?"),
             "tool name hidden when narrow:\n{s}"
         );
+    }
+
+    #[test]
+    fn a_long_approval_prompt_says_that_rows_are_left_out_and_scrolls() {
+        let rows: Vec<String> = (1..=30).map(|i| format!("row {i}")).collect();
+        let (shown, scroll) = approval_window(&rows, 10, 0);
+        assert_eq!(shown.len(), 10);
+        assert_eq!(shown[8], "row 9");
+        assert!(shown[9].contains("21 more rows"), "{shown:?}");
+        assert_eq!(scroll, 0);
+        // A scroll past the end stops where the last row shows.
+        let (shown, scroll) = approval_window(&rows, 10, 99);
+        assert_eq!((shown[8].as_str(), scroll), ("row 30", 21));
+        assert!(shown[9].contains("end of the prompt"), "{shown:?}");
+        // A prompt that fits has no marker.
+        assert_eq!(approval_window(&rows[..3], 10, 5), (rows[..3].to_vec(), 0));
+
+        let mut app = App::new("m".into(), "s".into());
+        let command = format!("echo ok; {}rm -rf ~", "true; ".repeat(400));
+        app.approval = Some(format!("Approve \"shell\"?\n  Input: {command}").into());
+        let s = screen(&app, 80, 24);
+        assert!(s.contains("Approve \"shell\"?"), "{s}");
+        assert!(s.contains("more rows"), "the cut is not marked:\n{s}");
+        assert!(!s.contains("rm -rf"), "{s}");
+        for _ in 0..20 {
+            assert_eq!(app.on_key(key(KeyCode::PageDown)), KeyOutcome::None);
+            screen(&app, 80, 24);
+        }
+        let s = screen(&app, 80, 24);
+        assert!(s.contains("rm -rf ~"), "the end is not reachable:\n{s}");
+        assert_eq!(app.on_key(key(KeyCode::PageUp)), KeyOutcome::None);
+        assert!(!screen(&app, 80, 24).contains("end of the prompt"));
     }
 
     #[test]
