@@ -870,7 +870,7 @@ mod tests {
     fn a_named_config_file_that_is_missing_stops_the_start() {
         use clap::Parser as _;
         let dir = tempfile::tempdir().unwrap();
-        let missing = dir.path().join("confg.toml");
+        let missing = dir.path().join("absent.toml");
         let cli = Cli::parse_from(["buu".as_ref(), "--config".as_ref(), missing.as_os_str()]);
         assert_eq!(load_config(&cli, None).err(), Some(exit::SETUP));
         // The same file, once it is there, loads.

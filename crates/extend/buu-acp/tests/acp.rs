@@ -339,7 +339,7 @@ async fn bad_requests_get_errors_and_do_not_stop_the_server() {
     assert_eq!(v["id"], Value::Null);
 
     // A line that is not UTF-8 is a bad line too, and not the end of the input.
-    c.w.write_all(b"caf\xe9\n").await.unwrap();
+    c.w.write_all(b"bad \xff\n").await.unwrap();
     let v = c.recv().await;
     assert_eq!(v["error"]["code"], -32700, "{v}");
 
