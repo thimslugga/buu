@@ -33,6 +33,12 @@ pub trait Extension: Send + Sync {
     /// of the agent.
     fn on_events(&self, _sink: EventSink) {}
 
+    /// The command that the model asked for, when `command` is a `shell` command that
+    /// this extension rewrote. `None` for any other command. The UI shows the result.
+    fn original_command(&self, _command: &str) -> Option<String> {
+        None
+    }
+
     /// Called when the driver shuts down: stop what the extension started.
     async fn shutdown(&self) {}
 }

@@ -633,6 +633,8 @@ fn monty_parent(id: &str) -> Option<&str> {
 /// stream queues its records, so reading the file when a record arrives is too late.
 struct ActivityPlugin {
     shared: Arc<Activity>,
+    /// The extensions, which know the shell commands that they rewrote.
+    extensions: Vec<Arc<dyn Extension>>,
     /// Agents set up so far. The first is the main agent, the others are helpers.
     agents: AtomicUsize,
 }
@@ -661,6 +663,7 @@ impl Plugin for ActivityPlugin {
 
         let shared = self.shared.clone();
         let sc = scope.clone();
+        let extensions = self.extensions.clone();
         agent.add_hook(move |event: &mut BeforeToolCallEvent| {
             let tu = event.tool_use();
             if matches!(tu.name.as_str(), "write" | "edit")
@@ -687,7 +690,7 @@ impl Plugin for ActivityPlugin {
                 shared.send(UiEvent::ToolStart {
                     id: tu.tool_use_id.clone(),
                     name: tu.name.clone(),
-                    input: display_input(tu),
+                    input: display_input(tu, &extensions),
                     parent: sc.parent(&tu.tool_use_id),
                 });
             }
@@ -1242,7 +1245,7 @@ impl AgentDriver {
                                 call_started = Instant::now();
                             }
                             let ms = u64::try_from(call_started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                            if let Some(ui) = map_event(&ev, context_window, ms) {
+                            if let Some(ui) = map_event(&ev, &self.opts.extensions, context_window, ms) {
                                 let _ = tx.send(ui);
                             }
                         }
@@ -1460,6 +1463,7 @@ async fn build_agent(
     }));
     ext_plugins.push(Arc::new(ActivityPlugin {
         shared: activity.clone(),
+        extensions: opts.extensions.clone(),
         agents: AtomicUsize::new(0),
     }));
     if opts.todos {
@@ -1578,7 +1582,12 @@ fn interventions(
     Ok((!values.is_empty()).then(|| values.into()))
 }
 
-fn map_event(ev: &AgentStreamEvent, context_window: Option<u64>, ms: u64) -> Option<UiEvent> {
+fn map_event(
+    ev: &AgentStreamEvent,
+    extensions: &[Arc<dyn Extension>],
+    context_window: Option<u64>,
+    ms: u64,
+) -> Option<UiEvent> {
     match ev {
         AgentStreamEvent::ModelStreamUpdate(u) => {
             if let ModelStreamEvent::Metadata(m) = &u.event {
@@ -1599,7 +1608,7 @@ fn map_event(ev: &AgentStreamEvent, context_window: Option<u64>, ms: u64) -> Opt
         AgentStreamEvent::BeforeToolCall(c) => Some(UiEvent::ToolStart {
             id: c.tool_use.tool_use_id.clone(),
             name: c.tool_use.name.clone(),
-            input: display_input(&c.tool_use),
+            input: display_input(&c.tool_use, extensions),
             parent: None,
         }),
         _ => None,
@@ -1722,15 +1731,17 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()>
     Ok(())
 }
 
-/// The tool input as JSON text for display. A sandboxed shell command is shown
-/// as the user's original command, not the `bwrap` line around it.
-fn display_input(tu: &strands::ToolUse) -> String {
+/// The tool input as JSON text for display. A shell command that an extension rewrote,
+/// as the sandbox does, is shown as the original command and not the line around it.
+/// Only the extension that wrote the line can take it apart: a command of the model that
+/// looks like a wrapped one is shown whole.
+fn display_input(tu: &strands::ToolUse, extensions: &[Arc<dyn Extension>]) -> String {
     let mut input = tu.input.clone();
     if tu.name == "shell"
         && let Some(orig) = input
             .get("command")
             .and_then(|c| c.as_str())
-            .and_then(crate::sandbox::unwrap_for_display)
+            .and_then(|c| extensions.iter().find_map(|e| e.original_command(c)))
     {
         input["command"] = serde_json::Value::String(orig);
     }
@@ -1919,7 +1930,7 @@ mod tests {
             ModelStreamEvent::Metadata(ModelMetadataEvent::new().with_usage(usage)),
         ));
         assert_eq!(
-            map_event(&ev, Some(200_000), 1500),
+            map_event(&ev, &[], Some(200_000), 1500),
             Some(UiEvent::Usage {
                 input: 10,
                 output: 4,
@@ -1934,7 +1945,7 @@ mod tests {
         let ev = AgentStreamEvent::ModelStreamUpdate(ModelStreamUpdateEventData::new(
             ModelStreamEvent::Metadata(ModelMetadataEvent::new()),
         ));
-        assert_eq!(map_event(&ev, None, 0), None);
+        assert_eq!(map_event(&ev, &[], None, 0), None);
     }
 
     #[test]
