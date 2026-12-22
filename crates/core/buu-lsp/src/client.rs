@@ -117,8 +117,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 type Pending = Mutex<HashMap<u64, oneshot::Sender<Value>>>;
 
-/// The latest list of a file, and how many lists the file has had.
-type Listed = (u64, Vec<Diagnostic>);
+/// The latest list of a file.
+struct Listed {
+    /// How many lists the file has had.
+    count: u64,
+    /// The version of the text that the list is for, when the server names it.
+    version: Option<i64>,
+    list: Vec<Diagnostic>,
+}
 
 /// A function that puts a command line in the sandbox.
 pub type WrapFn<'a> = &'a (dyn Fn(&str) -> String + Sync);
@@ -206,7 +212,7 @@ impl Client {
             "capabilities": {
                 "textDocument": {
                     "synchronization": {"didSave": true},
-                    "publishDiagnostics": {}
+                    "publishDiagnostics": {"versionSupport": true}
                 }
             },
             "workspaceFolders": [{"uri": uri_of(root), "name": "root"}],
@@ -294,7 +300,7 @@ impl Client {
     pub async fn update(&self, path: &Path, text: &str, wait: Duration) -> Option<Vec<Diagnostic>> {
         let seen = lock(&self.shared.diagnostics)
             .get(path)
-            .map_or(0, |(n, _)| *n);
+            .map_or(0, |listed| listed.count);
         let uri = uri_of(path);
         let version = {
             let mut versions = lock(&self.versions);
@@ -328,10 +334,14 @@ impl Client {
                 tokio::pin!(notified);
                 // Enabled before the check, so that a list that arrives in between counts.
                 notified.as_mut().enable();
-                if let Some((n, list)) = lock(&self.shared.diagnostics).get(path)
-                    && *n > seen
+                // A list that names an older version is for a text that is gone: the
+                // server was late with it. A server that names no version gets the
+                // benefit of the doubt.
+                if let Some(listed) = lock(&self.shared.diagnostics).get(path)
+                    && listed.count > seen
+                    && listed.version.is_none_or(|v| v >= i64::from(version))
                 {
-                    return Some(list.clone());
+                    return Some(listed.list.clone());
                 }
                 if self.is_closed() {
                     return None;
@@ -350,7 +360,7 @@ impl Client {
         let mut found: Vec<_> = lock(&self.shared.diagnostics)
             .iter()
             .filter(|(p, _)| path.is_none_or(|want| p.as_path() == want))
-            .map(|(p, (_, list))| (p.clone(), list.clone()))
+            .map(|(p, listed)| (p.clone(), listed.list.clone()))
             .collect();
         found.sort_by(|a, b| a.0.cmp(&b.0));
         found
@@ -414,10 +424,18 @@ fn store(shared: &Shared, message: &Value) {
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(parse_diagnostic).collect())
         .unwrap_or_default();
+    let version = params.get("version").and_then(Value::as_i64);
     {
         let mut all = lock(&shared.diagnostics);
-        let n = all.get(&path).map_or(0, |(n, _)| *n);
-        all.insert(path, (n + 1, list));
+        let count = all.get(&path).map_or(0, |listed| listed.count) + 1;
+        all.insert(
+            path,
+            Listed {
+                count,
+                version,
+                list,
+            },
+        );
     }
     shared.changed.notify_waiters();
 }
@@ -532,6 +550,46 @@ mod tests {
         assert!(seen.contains(&"textDocument/didChange".to_owned()));
         assert!(seen.contains(&"textDocument/didSave".to_owned()));
         assert_eq!(client.latest(Some(path))[0].0, path);
+    }
+
+    #[tokio::test]
+    async fn a_list_for_an_older_version_is_not_the_answer_to_a_newer_one() {
+        let (c, s) = pipes();
+        let (mut reader, mut writer) = s;
+        let server = tokio::spawn(async move {
+            while let Ok(Some(m)) = read_message(&mut reader).await {
+                match m.get("method").and_then(Value::as_str) {
+                    Some("initialize") => {
+                        let r = json!({"jsonrpc": "2.0", "id": m["id"], "result": {}});
+                        write_message(&mut writer, &r).await.unwrap();
+                    }
+                    // The list for the first text comes late: after the second text.
+                    Some("textDocument/didChange") => {
+                        let uri = &m["params"]["textDocument"]["uri"];
+                        for (version, list) in [(1, json!([undefined_name()])), (2, json!([]))] {
+                            let note = json!({
+                                "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+                                "params": {"uri": uri, "version": version, "diagnostics": list}
+                            });
+                            write_message(&mut writer, &note).await.unwrap();
+                            tokio::time::sleep(Duration::from_millis(150)).await;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let client = Client::connect(c.0, c.1, Path::new("/proj"), "python")
+            .await
+            .unwrap();
+        let path = Path::new("/proj/a.py");
+        assert_eq!(
+            client.update(path, "foo", Duration::from_millis(30)).await,
+            None
+        );
+        let fixed = client.update(path, "x = 1", Duration::from_secs(2)).await;
+        assert_eq!(fixed, Some(vec![]), "the list of the first text came back");
+        server.abort();
     }
 
     #[tokio::test]
