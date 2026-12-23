@@ -23,6 +23,7 @@ struct Client {
     w: DuplexStream,
     lines: Lines<BufReader<DuplexStream>>,
     server: JoinHandle<i32>,
+    model: Arc<MockModel>,
 }
 
 impl Client {
@@ -36,11 +37,12 @@ impl Client {
         let model = Arc::new(MockModel::from_turns(turns));
         let (w, server_r) = tokio::io::duplex(8192);
         let (server_w, client_r) = tokio::io::duplex(8192);
+        let script = model.clone();
         let new_session =
             move |_cwd: PathBuf,
                   saved: Option<String>,
                   approvals: mpsc::UnboundedSender<ApprovalRequest>| {
-                let model = model.clone();
+                let model = script.clone();
                 let root = root.clone();
                 async move {
                     let load = saved.is_some();
@@ -72,7 +74,19 @@ impl Client {
             w,
             lines: BufReader::new(client_r).lines(),
             server,
+            model,
         }
+    }
+
+    /// Waits until the model has its first request. The first scripted turn is then used.
+    async fn until_model_call(&self) {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while self.model.requests().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the model gets a request in time");
     }
 
     async fn send(&mut self, v: Value) {
@@ -305,7 +319,8 @@ async fn cancel_gives_the_cancelled_stop_reason_and_the_session_stays_usable() {
     ]);
     let sid = c.open().await;
     c.prompt(1, &sid, "go").await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // A cancel before the model call leaves the slow turn for the next prompt.
+    c.until_model_call().await;
     c.send(json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}))
         .await;
     let (_, answer) = c.until_answer(1).await;
