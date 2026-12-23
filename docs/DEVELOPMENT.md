@@ -112,6 +112,7 @@ optional front ends.
 | `buu-agent`  | `export.rs`       | Turns a conversation into a Markdown file, and writes it to a new path                                            |
 | `buu-agent`  | `web.rs`          | The guard of `web_fetch`: metadata hosts denied, one approval for each host                                       |
 | `buu-agent`  | `chatgpt.rs`      | The `chatgpt/` models: the sign-in through `rig`, and the model for the subscription backend                      |
+| `buu-agent`  | `dogwood.rs`      | Checks the tool calls against a Dogwood policy, and holds its history                                             |
 | `buu-agent`  | `ponytail.rs`     | The ponytail levels, the block for the system prompt and the phrases that turn the mode off                       |
 | `buu-agent`  | `aside.rs`        | Side questions of `/btw`: the copy of the conversation, the plugin that updates it and the request                |
 | `buu-agent`  | `models.rs`       | Builds the model list of `/models` from a built-in table and a live lookup                                        |

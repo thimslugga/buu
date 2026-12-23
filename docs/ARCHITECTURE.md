@@ -219,7 +219,8 @@ Credentials come from the environment and are not part of the configuration.
 ### Approval of a tool call
 
 1. The SDK stops before a tool that is not in the list of tools without approval.
-2. A Cedar policy, when the user set one, also checks the call.
+2. A Cedar or Dogwood policy, when the user set one, also checks the call. A Dogwood
+   policy holds a history of the calls, and the driver keeps it across a rebuild.
 3. With `Approval::Ask`, the driver sends an `ApprovalRequest` with a reply channel.
 4. The front end passes the question on. The UI shows a box. RPC sends
    `approval_request`, and ACP sends `session/request_permission`.

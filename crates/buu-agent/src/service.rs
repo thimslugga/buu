@@ -172,6 +172,9 @@ impl Worker {
                 break;
             }
             self.handle(cmd).await;
+            if let Some(message) = self.driver.take_history_notice() {
+                self.notice(message);
+            }
             self.show_ponytail();
             self.driver.refresh_aside();
         }

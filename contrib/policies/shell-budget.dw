@@ -1,8 +1,8 @@
 // Shell budget: at most 20 shell commands in any hour. The other tools have no
 // limit.
 //
-// buu does not load `.dw` files. This file is for the Strands SDK's
-// `DogwoodAuthorization`, with the schema generated from buu's tool list.
+// Use it with `buu --policy FILE`. A rule can only use the tools that are on: with
+// `todos = false`, take `todo_write` out.
 
 permit (
     principal,
@@ -16,7 +16,9 @@ permit (
 );
 
 // `count` needs a domain to count over. `tp(t)` binds the moment of each matching
-// event, so every finished command in the window counts once.
+// event, so every request in the window counts once, this one included. A denied
+// request counts too. A count of `response` would let parallel calls go over the
+// limit, because they are all decided before one of them finishes.
 permit (
     principal,
     action == Action::"shell",
@@ -24,6 +26,6 @@ permit (
 )
 unless temporal {
     (count for (t: Timepoint). where (
-        formerly within 1h (Action::"shell"::response{ input.command: _ } && tp(t))
-    )) >= 20
+        formerly within 1h (Action::"shell"::request{ input.command: _ } && tp(t))
+    )) > 20
 };

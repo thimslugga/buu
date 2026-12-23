@@ -32,6 +32,7 @@ use strands_harness::{
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
+use crate::dogwood::{Guard, Policy, is_dogwood};
 use crate::extension::Extension;
 
 /// Short system prompt. The harness's `environment` plugin adds the
@@ -164,7 +165,7 @@ fn base_tools(
 /// Returns the reason when a Cedar policy is set or the model has no search.
 pub fn web_search_allowed(opts: &DriverOptions) -> Result<(), &'static str> {
     if opts.policy.is_some() {
-        return Err("a Cedar policy is set, and a search inside the model call skips it");
+        return Err("a policy is set, and a search inside the model call skips it");
     }
     if !strands_harness::supports_web_search(model_source(opts).as_ref()) {
         return Err("the model has no built-in web search");
@@ -422,7 +423,7 @@ pub struct DriverOptions {
     pub instructions: Option<String>,
     /// Approval policy.
     pub approval: Approval,
-    /// Cedar policy file. Each tool call must be permitted by it. With
+    /// Cedar policy file, or Dogwood for `.dw`. Each tool call must be permitted by it. With
     /// `Approval::Ask` the user is still asked about the calls it permits. With
     /// `Approval::Deny` the policy alone decides, in place of the blanket denial.
     pub policy: Option<PathBuf>,
@@ -455,6 +456,10 @@ pub struct AgentDriver {
     approved: crate::web::ApprovedHosts,
     /// The ponytail level that the system prompt of the agent has now.
     applied: crate::ponytail::Level,
+    /// The Dogwood policy in use, with the history of the calls it decided.
+    dogwood: Option<Policy>,
+    /// A rebuild started a new history. The service tells the user.
+    history_cleared: bool,
 }
 
 /// User prompts whose turns `/compact` keeps word for word: the latest prompt,
@@ -827,8 +832,8 @@ impl AgentDriver {
     ///
     /// # Errors
     ///
-    /// Returns an error when the Cedar policy file cannot be read or does not
-    /// parse, or when the harness cannot build the agent from `opts`.
+    /// Returns an error when the policy file cannot be read, does not parse or, for
+    /// Dogwood, does not fit the tools, or when the harness cannot build the agent from `opts`.
     pub async fn new(mut opts: DriverOptions) -> strands::Result<Self> {
         let session_id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(session_id.clone());
@@ -843,8 +848,15 @@ impl AgentDriver {
                 .unwrap_or_else(buu_config::sessions::default_dir)
                 .join(&session_id)
                 .is_dir();
-        let agent =
-            build_agent(&opts, &session_id, &activity, (&aside, &approved), resumed).await?;
+        let (agent, dogwood) = build_agent(
+            &opts,
+            &session_id,
+            &activity,
+            (&aside, &approved),
+            None,
+            resumed,
+        )
+        .await?;
         let applied = opts.ponytail;
         Ok(Self {
             agent,
@@ -855,6 +867,8 @@ impl AgentDriver {
             aside,
             approved,
             applied,
+            dogwood,
+            history_cleared: false,
         })
     }
 
@@ -1021,8 +1035,31 @@ impl AgentDriver {
     /// or the old one fails to shut down.
     pub async fn new_session(&mut self) -> strands::Result<()> {
         self.approved.clear();
-        self.rebuild(|o| o.session_id = Some(new_session_id()))
-            .await
+        let old = self.session_id.clone();
+        let result = self
+            .rebuild(|o| o.session_id = Some(new_session_id()))
+            .await;
+        if self.session_id != old {
+            self.clear_call_history();
+        }
+        result
+    }
+
+    /// Forgets the calls that a Dogwood policy counts, for another conversation.
+    fn clear_call_history(&mut self) {
+        self.history_cleared = false;
+        if let Some(policy) = &self.dogwood {
+            policy.clear_history();
+        }
+    }
+
+    /// The message that a rebuild cleared the history of calls, one time for each rebuild.
+    pub(crate) fn take_history_notice(&mut self) -> Option<String> {
+        std::mem::take(&mut self.history_cleared).then(|| {
+            "The policy or the tools changed, so the Dogwood policy starts with an empty \
+             history of calls."
+                .to_owned()
+        })
     }
 
     /// Frees context: replaces the older part of the conversation with a summary
@@ -1157,7 +1194,13 @@ impl AgentDriver {
         if !self.opts.sessions || !root.join(&id).is_dir() {
             return Err(strands::Error::other(format!("no saved session {id}")));
         }
-        self.switch_session(id).await
+        let result = self.switch_session(id.clone()).await;
+        // A failed switch leaves the old session, with its history. A failed shutdown of
+        // the old agent comes after the switch.
+        if self.session_id == id {
+            self.clear_call_history();
+        }
+        result
     }
 
     /// Continues in the session `id`, which can be one that nothing saved yet.
@@ -1171,11 +1214,12 @@ impl AgentDriver {
         edit(&mut opts);
         let id = opts.session_id.clone().unwrap_or_else(new_session_id);
         opts.session_id = Some(id.clone());
-        let agent = build_agent(
+        let (agent, dogwood) = build_agent(
             &opts,
             &id,
             &self.activity,
             (&self.aside, &self.approved),
+            self.dogwood.as_ref(),
             true,
         )
         .await?;
@@ -1185,6 +1229,11 @@ impl AgentDriver {
         // down. A failed shutdown is still an error, but the driver describes the agent
         // that it has.
         self.applied = opts.ponytail;
+        self.history_cleared = match (&self.dogwood, &dogwood) {
+            (Some(old), Some(new)) => !new.shares_history(old),
+            _ => false,
+        };
+        self.dogwood = dogwood;
         self.opts = opts;
         self.session_id = id;
         old.shutdown().await
@@ -1456,8 +1505,9 @@ async fn build_agent(
     session_id: &str,
     activity: &Arc<Activity>,
     shared: (&crate::aside::Snapshot, &crate::web::ApprovedHosts),
+    old_policy: Option<&Policy>,
     settle: bool,
-) -> strands::Result<strands::Agent> {
+) -> strands::Result<(strands::Agent, Option<Policy>)> {
     let (mut tools, _) = base_tools(
         opts.builtin_tools.as_deref(),
         web_search_allowed(opts).is_ok(),
@@ -1494,6 +1544,7 @@ async fn build_agent(
         ext_plugins.push(Arc::new(Todos::default()));
     }
 
+    let guard = Guard::default();
     let tools_have_web_fetch = tools.contains(&BuiltinToolName::WebFetch);
     let b = HarnessAgentOptions::builder()
         .system_prompt(SystemPrompt::Text(prompt.clone()))
@@ -1505,10 +1556,18 @@ async fn build_agent(
         .tools(ext_tools)
         .plugins(ext_plugins)
         .maybe_mcp_servers(opts.mcp_servers.clone().map(McpServersOption::Path))
-        .maybe_interventions(interventions(opts, shared.1, tools_have_web_fetch)?)
+        .maybe_interventions(interventions(opts, shared.1, tools_have_web_fetch, &guard)?)
         .maybe_effort(effort)
         .maybe_model(model);
     let mut agent = create_harness(b.build()).await?;
+    let mut dogwood = None;
+    if let Some(path) = opts.policy.as_deref().filter(|p| is_dogwood(p)) {
+        // The plugins and the MCP servers add their tools when they start.
+        agent.initialize().await?;
+        let policy = Policy::load(path, agent.tool_registry().tool_specs(), old_policy)?;
+        guard.fill(policy.clone());
+        dogwood = Some(policy);
+    }
     if settle {
         // The session of a new agent brings back the system prompt of the run that
         // saved it, and the restore happens when the plugins start. Start them now and
@@ -1516,7 +1575,7 @@ async fn build_agent(
         agent.initialize().await?;
         agent.set_system_prompt(Some(SystemPrompt::Text(prompt)));
     }
-    Ok(agent)
+    Ok((agent, dogwood))
 }
 
 /// The tools as the harness takes them. A plain list would set no transport for
@@ -1544,15 +1603,18 @@ fn tools_option(tools: &[BuiltinToolName]) -> BuiltinToolsOption {
     })
 }
 
-/// The checks each tool call goes through: the Cedar policy, when there is one,
+/// The checks each tool call goes through: the Cedar or Dogwood policy, when there is one,
 /// then the approval.
 fn interventions(
     opts: &DriverOptions,
     approved: &crate::web::ApprovedHosts,
     web_fetch: bool,
+    guard: &Guard,
 ) -> strands::Result<Option<InterventionsOption>> {
     let mut values: Vec<InterventionValue> = Vec::new();
-    if let Some(path) = &opts.policy {
+    if opts.policy.as_deref().is_some_and(is_dogwood) {
+        values.push(InterventionValue::handler(guard.clone()));
+    } else if let Some(path) = &opts.policy {
         let text = std::fs::read_to_string(path).map_err(|e| {
             strands::Error::other(format!(
                 "cannot read the policy file {}: {e}",
@@ -1880,7 +1942,7 @@ mod tests {
         );
         assert_eq!(web_search_allowed(&with(None, false)), Ok(()));
         let policy = web_search_allowed(&with(Some("anthropic/claude-opus-5-5"), true));
-        assert!(policy.is_err_and(|r| r.contains("Cedar")));
+        assert!(policy.is_err_and(|r| r.contains("a policy is set")));
         let none = web_search_allowed(&with(Some("ollama/llama3"), false));
         assert!(none.is_err_and(|r| r.contains("no built-in web search")));
     }

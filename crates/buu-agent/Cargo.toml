@@ -31,7 +31,7 @@ rig-reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 similar = { workspace = true }
-strands = { workspace = true }
+strands = { workspace = true, features = ["dogwood"] }
 strands-harness = { workspace = true }
 tokio = { workspace = true }
 toml = { workspace = true }

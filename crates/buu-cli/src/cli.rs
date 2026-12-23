@@ -77,7 +77,7 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "FILE")]
     pub mcp: Option<PathBuf>,
 
-    /// Cedar policy file: every tool call must be permitted by it
+    /// Policy file, Dogwood for `.dw` and Cedar for the rest: it must permit every tool call
     #[arg(long, global = true, value_name = "FILE")]
     pub policy: Option<PathBuf>,
 

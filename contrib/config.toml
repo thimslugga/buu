@@ -20,7 +20,6 @@ sandbox_rw = ["~/.cargo"]                          # extra writable paths in the
 
 protect = [".env", ".env.prod", ".env.local", ".git", "~/.ssh", "~/.aws"]  # never read, written or edited
 
-# policy = "~/.config/buu/policy.cedar"              # Cedar policy for tool calls, see below
+# policy = "~/.config/buu/policy.cedar"              # Cedar or Dogwood (.dw) policy, see below
 # skills = ["~/.config/buu/skills"]
 # mcp_servers = "~/.config/buu/mcp.json"  # {"name": {...}} map
-

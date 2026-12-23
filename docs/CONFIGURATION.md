@@ -23,7 +23,7 @@ sandbox_rw = ["~/.cargo"]                          # extra writable paths in the
 protect = [".env", ".env.prod", ".git", "~/.ssh"]  # never read, written or edited
 skills = ["~/skills"]
 mcp_servers = "~/.config/buu/mcp.json"             # {"name": {...}} map
-policy = "~/.config/buu/policy.cedar"              # Cedar policy for tool calls, see SECURITY.md
+policy = "~/.config/buu/policy.cedar"              # Cedar or Dogwood (`.dw`) policy, see SECURITY.md
 ```
 
 In `skills`, `mcp_servers`, `policy` and `sandbox_rw`, a leading `~/` is your home

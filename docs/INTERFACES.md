@@ -70,7 +70,7 @@ The `acp` column shows the options that the `acp` subcommand also takes.
 | `--yolo`              | none    | Yes   | Run tools without asking                                                              |
 | `--sandbox`           | none    | Yes   | Run `shell` commands in bubblewrap                                                    |
 | `--mcp`               | `FILE`  | Yes   | JSON file that lists MCP servers                                                      |
-| `--policy`            | `FILE`  | Yes   | Cedar policy file for tool calls                                                      |
+| `--policy`            | `FILE`  | Yes   | Policy file for tool calls. The engine is Dogwood for `.dw` and Cedar for the rest    |
 | `--skills`            | `DIR`   | Yes   | Extra skills directory. Can repeat                                                    |
 | `--tools`             | `DIR`   | Yes   | Directory of command-line tool definitions. Can repeat                                |
 | `--ephemeral-session` | none    | Yes   | Do not save the session                                                               |
@@ -190,7 +190,7 @@ keys.
 | `edit`                     | Yes                    | `builtin_tools`                                                                   |
 | `shell`                    | Yes                    | `builtin_tools`                                                                   |
 | `web_fetch`                | One time for each host | `builtin_tools`, `sandbox_offline = true`                                         |
-| `web_search`               | No                     | `builtin_tools`, `sandbox_offline = true`, a Cedar policy, a model with no search |
+| `web_search`               | No                     | `builtin_tools`, `sandbox_offline = true`, a policy, a model with no search       |
 | `subagent`                 | No                     | `subagent = false`                                                                |
 | `programmatic_tool_caller` | No                     | `monty = false`                                                                   |
 | `todo_write`               | No                     | `todos = false`                                                                   |

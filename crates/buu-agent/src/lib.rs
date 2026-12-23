@@ -4,6 +4,7 @@
 pub mod aside;
 pub mod chatgpt;
 pub mod cli_tools;
+mod dogwood;
 pub mod driver;
 pub mod exit;
 pub mod export;

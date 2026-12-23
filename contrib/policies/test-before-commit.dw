@@ -1,8 +1,8 @@
 // Test before commit: `git commit` is refused unless `cargo test` ran within the
 // last 30 minutes and no file changed after that run.
 //
-// buu does not load `.dw` files. This file is for the Strands SDK's
-// `DogwoodAuthorization`, with the schema generated from buu's tool list.
+// Use it with `buu --policy FILE`. A rule can only use the tools that are on: with
+// `todos = false`, take `todo_write` out.
 
 permit (
     principal,

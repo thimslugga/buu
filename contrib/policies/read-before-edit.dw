@@ -2,8 +2,8 @@
 // file within the last hour.
 //
 // Dogwood is Cedar plus `when temporal { .. }` conditions over earlier calls.
-// buu does not load `.dw` files. This file is for the Strands SDK's
-// `DogwoodAuthorization`, with the schema generated from buu's tool list.
+// Use it with `buu --policy FILE`. A rule can only use the tools that are on: with
+// `todos = false`, take `todo_write` out.
 //
 // Each allowed call is recorded twice: as a `request` when it is decided, and as
 // a `response` (or an `error`) when the tool returns. Only the tool input is
