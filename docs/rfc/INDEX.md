@@ -37,6 +37,7 @@ explains how to move a proposal through review.
 | [0019](0019-effort-command.md) | Add an /effort command | approved | 2026-12-20 | Built as /effort. |
 | [0020](0020-side-question.md) | Answer a side question in a separate context with /btw | approved | 2026-12-20 | built: /btw asks a side question, and the note feature is removed |
 | [0016](0016-integrated-terminal.md) | Add an integrated terminal to the interactive UI | approved | 2026-12-20 | built, with `Ctrl-T` and `/terminal` for a shell panel, and ADR-0003 for the crates |
+| [0022](0022-dogwood-policies.md) | Load Dogwood policies | approved | 2026-12-23 | Built as `.dw` files for `--policy`, with [ADR-0004](../decisions/0004-dogwood-policies.md) for the engine. |
 
 <!-- END INDEX -->
 <!-- rumdl-enable MD060 -->
