@@ -95,6 +95,8 @@ exceptions = [
     # Each entry is the crate and version constraint, and its specific allow
     # list
     #{ allow = ["Zlib"], crate = "adler32" },
+    # Comes with the rhai script engine of Dogwood (RFC-0022).
+    { allow = ["MPL-2.0"], crate = "smartstring" },
 ]
 
 [bans]
