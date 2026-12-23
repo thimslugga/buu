@@ -2666,6 +2666,20 @@ mod tests {
         );
     }
 
+    /// A running call shows its elapsed time, which can change between two draws. A start
+    /// in the future holds it at zero.
+    fn hold_elapsed_at_zero(items: &mut [Item]) {
+        for item in items {
+            if let Item::Tool {
+                started, children, ..
+            } = item
+            {
+                *started = Instant::now() + Duration::from_secs(3600);
+                hold_elapsed_at_zero(children);
+            }
+        }
+    }
+
     #[test]
     fn rows_made_step_by_step_are_the_rows_made_at_once() {
         let mut app = App::new("m".into(), "s".into());
@@ -2682,6 +2696,7 @@ mod tests {
         ];
         for (k, step) in steps.iter().enumerate() {
             step(&mut app);
+            hold_elapsed_at_zero(&mut app.items);
             let stepped = row_text(&app);
             app.cache.borrow_mut().key = None;
             assert_eq!(stepped, row_text(&app), "after step {k}");
