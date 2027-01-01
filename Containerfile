@@ -25,7 +25,7 @@
 # the toolchain, the compile, and the runtime packages.
 
 # FROM <image>[:<tag>|@<digest]
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda AS build
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:9e9af0f7601231ecd771b27e649d6a6e857f3b527d269950c648cc5eaf4cfa1f AS build
 
 # Build stage: the Rust toolchain from rustup. Keep RUST_VERSION at or above
 # `rust-version` in Cargo.toml.
@@ -62,7 +62,7 @@ RUN --mount=type=cache,target=/opt/cargo/registry \
 
 # Runtime stage: the same Amazon Linux release, so the glibc matches. bash and the CA
 # certificates ship in the base image. git-core is enough for the `shell` tool.
-FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda
+FROM public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:9e9af0f7601231ecd771b27e649d6a6e857f3b527d269950c648cc5eaf4cfa1f
 
 RUN \
     dnf update --assumeyes && \
